@@ -1,0 +1,7 @@
+target/
+target-mac/
+*.log
+
+# Archives for carrying the source to the Mac
+bridge-source.tar.gz
+*.zip
