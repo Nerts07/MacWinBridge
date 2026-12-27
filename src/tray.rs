@@ -130,13 +130,13 @@ impl Items {
         } else if s.paired_with.is_none() {
             (Look::Off, "Not paired yet".to_string())
         } else if !s.connected {
-            (Look::Off, format!("Looking for {other}"))
+            (Look::Off, if s.other_asleep { format!("{other} is asleep") } else { format!("Looking for {other}") })
         } else if s.away {
             (if s.is_mac { Look::OnWindows } else { Look::OnMac }, format!("Controlling {other}"))
         } else if s.visited {
             (if s.is_mac { Look::OnMac } else { Look::OnWindows }, format!("Controlled from {other}"))
         } else {
-            (Look::Ready, if s.other_closed { format!("{other} is closed or locked") } else { format!("Connected to {other}") })
+            (Look::Ready, if s.other_closed { format!("{other} is locked") } else { format!("Connected to {other}") })
         };
         let copying = s.files.as_ref().filter(|f| !f.finished);
         let text = match copying {

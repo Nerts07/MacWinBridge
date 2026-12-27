@@ -9,7 +9,7 @@ use crate::input::{Actor, Capture, Captured};
 use crate::ipc::{Request, Status};
 use crate::keymap::{CMD, RIGHT_CMD};
 use crate::log;
-use crate::net::core::Event;
+use crate::net::core::{ASLEEP, Event};
 use crate::net::link::Link;
 use crate::net::wire::{Audio, AudioHealth, CH_INPUT, Msg, Side};
 use crate::platform;
@@ -44,6 +44,8 @@ struct Visit {
     /// Our edge that leads back.
     exit: Side,
     pos: Point,
+    /// Where it last rested before the current movement.
+    rest: Point,
     /// Where the pointer really was when we last looked.
     seen: Point,
     /// Travel already applied.
@@ -68,6 +70,7 @@ impl<A: Actor> Visited<A> {
         let screens = self.actor.screens();
         let exit = side.opposite();
         let p = match pos {
+            _ if A::KEEPS_PLACE => edge::clamp(&screens, self.actor.pointer()),
             // A few pixels in, so a trembling hand does not go straight back.
             Some(pos) => edge::arrival(&screens, exit, pos, 5.0),
             // The main screen starts at (0, 0).
@@ -77,7 +80,7 @@ impl<A: Actor> Visited<A> {
         let seen = self.actor.pointer();
         self.actor.move_to(p, 0.0, 0.0);
         let now = Instant::now();
-        self.visit = Some(Visit { epoch, exit, pos: p, seen, done: (0, 0), screens, keys: BTreeSet::new(), buttons: BTreeSet::new(), pasting: false, last: now, woke: now });
+        self.visit = Some(Visit { epoch, exit, pos: p, rest: p, seen, done: (0, 0), screens, keys: BTreeSet::new(), buttons: BTreeSet::new(), pasting: false, last: now, woke: now });
     }
 
     /// Ends the visit and lets go of everything that is still held. Returns its number.
@@ -115,6 +118,9 @@ impl<A: Actor> Visited<A> {
             let screens = self.actor.screens();
             if !screens.is_empty() {
                 v.screens = screens;
+            }
+            if now - v.last > Duration::from_millis(400) {
+                v.rest = v.pos;
             }
         }
         v.last = now;
@@ -167,6 +173,8 @@ struct Inner<A, S> {
     /// See `Msg::Present`.
     present: AtomicBool,
     other_present: AtomicBool,
+    /// The other laptop said good night.
+    other_asleep: AtomicBool,
 }
 
 pub struct Desk<A, S>(Arc<Inner<A, S>>);
@@ -189,12 +197,21 @@ impl<A: Actor, S: Sound> Desk<A, S> {
                 f.paste_pressed(move || h.lock().unwrap().paste())
             }));
         }
-        let me = Arc::new(Inner { is_mac, link, app, clip: Clip::new(files.clone()), files, sound, capture, here, away: AtomicU32::new(0), other: Mutex::default(), asked: Mutex::default(), ready: AtomicBool::new(false), present: AtomicBool::new(true), other_present: AtomicBool::new(true) });
+        let me = Arc::new(Inner { is_mac, link, app, clip: Clip::new(files.clone()), files, sound, capture, here, away: AtomicU32::new(0), other: Mutex::default(), asked: Mutex::default(), ready: AtomicBool::new(false), present: AtomicBool::new(true), other_present: AtomicBool::new(true), other_asleep: AtomicBool::new(false) });
         me.reload();
         let m = me.clone();
         thread::Builder::new().name("input".into()).spawn(move || m.forward(input))?;
         let m = me.clone();
-        thread::Builder::new().name("presence".into()).spawn(move || m.watch_presence())?;
+        thread::Builder::new().name("presence".into()).spawn(move || {
+            loop {
+                m.check_presence();
+                let visited = m.here.lock().unwrap().visit.is_some();
+                thread::sleep(Duration::from_millis(if visited { 500 } else { 1500 }));
+            }
+        })?;
+        // The system waits for this to return before it sleeps, so the farewell still gets out.
+        let m = me.clone();
+        platform::watch_sleep(move || m.check_presence());
         Ok(Desk(me))
     }
 }
@@ -238,25 +255,27 @@ impl<A: Actor, S: Sound> Inner<A, S> {
         self.capture.allow(self.ready.load(SeqCst) && self.other_present.load(SeqCst));
     }
 
-    /// Notices when this laptop's lid is closed or it is locked, and sends the visitor home.
-    /// Looking costs a few microseconds, so twice a second during a visit is nothing.
-    fn watch_presence(&self) {
-        loop {
-            let (now, visited) = {
-                let h = self.here.lock().unwrap();
-                (h.actor.present(), h.visit.is_some())
-            };
-            if now != self.present.swap(now, SeqCst) {
-                log!("{}", if now { "this laptop can be used again" } else { "closed or locked: the mouse stays on the other laptop" });
-                self.send(Msg::Present(now));
-                self.refresh();
-            }
-            if !now {
-                self.go_back(None);
-                self.capture.come_back(None, None);
-            }
-            thread::sleep(Duration::from_millis(if visited { 500 } else { 1500 }));
+    /// Notices when this laptop is closed, asleep or locked. Looking costs a few microseconds.
+    ///
+    /// A Mac that is closed or asleep pauses altogether: no connection, no sound, no answers, not even
+    /// when macOS wakes up for a moment in the night. Locked Windows only sends the visitor home,
+    /// because sound may go on.
+    fn check_presence(&self) {
+        let now = self.here.lock().unwrap().actor.present();
+        if now == self.present.swap(now, SeqCst) {
+            return;
         }
+        if !now {
+            self.go_back(None);
+            self.capture.come_back(None, None);
+        }
+        if self.is_mac {
+            log!("{}", if now { "awake again" } else { "closed or going to sleep: pausing" });
+            self.link.with(|c, t, out| c.set_asleep(!now, t, out));
+        } else {
+            self.send(Msg::Present(now));
+        }
+        self.refresh();
     }
 
     // ---- This laptop's input goes to the other one ----
@@ -312,7 +331,14 @@ impl<A: Actor, S: Sound> Inner<A, S> {
 
     /// Ends the other laptop's visit from our side.
     fn go_back(&self, pos: Option<u16>) {
-        let left = self.here.lock().unwrap().leave();
+        let left = {
+            let mut h = self.here.lock().unwrap();
+            if let (true, true, Some(rest)) = (A::KEEPS_PLACE, pos.is_some(), h.visit.as_ref().map(|v| v.rest)) {
+                // Pushed out over the edge: the pointer returns to where that push began.
+                h.actor.move_to(rest, 0.0, 0.0);
+            }
+            h.leave()
+        };
         if let Some(epoch) = left {
             self.send(Msg::Leave { epoch, pos });
             self.update_active();
@@ -332,9 +358,8 @@ impl<A: Actor, S: Sound> Inner<A, S> {
         }
         let present = self.here.lock().unwrap().actor.present();
         if !present {
-            self.present.store(false, SeqCst);
-            self.send(Msg::Present(false));
-            return refuse();
+            refuse();
+            return self.check_presence();
         }
         {
             let mut h = self.here.lock().unwrap();
@@ -479,6 +504,7 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
             Event::Up { .. } => {
                 me.files.set_up(true);
                 me.other_present.store(true, SeqCst);
+                me.other_asleep.store(false, SeqCst);
                 me.report();
                 me.send(Msg::Present(me.present.load(SeqCst)));
                 if !me.is_mac {
@@ -489,7 +515,8 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
                 me.ask_for_sound();
             }
             Event::Stall => me.let_go(),
-            Event::Down(_) => {
+            Event::Down(why) => {
+                me.other_asleep.store(why == ASLEEP, SeqCst);
                 me.ready.store(false, SeqCst);
                 me.update_allowed();
                 me.files.set_up(false);
@@ -507,13 +534,16 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
         match r {
             Request::Switch => {
                 if !me.link.with(|c, _, _| c.is_up()) {
+                    if me.other_asleep.load(SeqCst) {
+                        bail!("The other laptop is asleep. Bridge connects by itself when it wakes.");
+                    }
                     bail!("The other laptop is not connected. `bridge doctor` helps to find out why.");
                 }
                 let visited = me.here.lock().unwrap().visit.is_some();
                 if visited {
                     me.go_back(None);
                 } else if !me.capture.away() && !me.other_present.load(SeqCst) {
-                    bail!("The other laptop is closed or locked, so the mouse stays here.");
+                    bail!("The other laptop is locked, so the mouse stays here.");
                 } else {
                     me.capture.switch();
                 }
@@ -536,6 +566,7 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
     fn status(&self, s: &mut Status) {
         let me = &self.0;
         s.away = me.away.load(SeqCst) != 0;
+        s.other_asleep = me.other_asleep.load(SeqCst);
         s.other_closed = !me.other_present.load(SeqCst);
         s.files = me.files.status();
         s.pasteable = me.files.pasteable();

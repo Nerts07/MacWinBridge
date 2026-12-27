@@ -37,7 +37,7 @@ Password fields and the lock screen are off limits to other programs on a Mac. W
 
 ## The pointer won't leave the screen
 
-- Is the other laptop closed or locked? The pointer stays where you are until it's open again, and `bridge status` says so. This needs version 0.3.1 on both laptops.
+- Is the Mac closed or asleep, or is Windows locked? The pointer stays where you are until that changes, and `bridge status` says so. This needs version 0.4 on both laptops.
 - Check `bridge status`. Is it connected, and is the side right?
 - The outer 40 pixels of the edge don't switch, so that you can still hit the buttons in the corners.
 - Bridge stays put while you hold a mouse button, and while a game has captured the mouse.
@@ -76,7 +76,7 @@ Some old programs only understand whole steps of a mouse wheel and ignore the fi
 
 ## Problems with copied files
 
-**Ctrl+V does nothing on the Mac.** Click into the Finder window first.
+**Pasting does nothing on the Mac.** Use Alt+V on a Windows keyboard, because Alt is Command there. Click into the Finder window first.
 
 **The file landed in Downloads.** Bridge puts big files there when it isn't allowed to ask Finder which folder is open. You can allow that under System Settings > Privacy & Security > Automation > Bridge > Finder.
 

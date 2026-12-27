@@ -74,7 +74,7 @@ impl Hooks {
             corner: 0.0,
             speed: 1.0,
             scroll: 1.0,
-            codes: HashMap::new(),
+            codes: keymap::to_windows(),
             screens: vec![],
             looked: Instant::now(),
             away: false,
@@ -380,7 +380,6 @@ impl Capture for Hooks {
         st.corner = cfg.corner as f64;
         st.speed = cfg.mouse_speed;
         st.scroll = cfg.scroll_speed;
-        st.codes = keymap::to_windows(cfg.shortcuts);
     }
 
     fn on_paste(&self, f: OnPaste) {

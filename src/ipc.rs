@@ -64,7 +64,9 @@ pub struct Status {
     /// Files on the other laptop that can be pasted here.
     pub pasteable: Option<String>,
     pub autostart: bool,
-    /// The other laptop is closed or locked.
+    /// The other laptop went to sleep, and Bridge waits for it.
+    pub other_asleep: bool,
+    /// The other laptop is locked.
     pub other_closed: bool,
     /// Whether the system lets Bridge use mouse and keyboard, here and there.
     pub input_ok: bool,

@@ -38,6 +38,8 @@ pub enum Frame {
     /// Audio packets that never arrived; please send again.
     AudioNack { seqs: Vec<u32> },
     Bye,
+    /// Like `Bye`, but expected back: the sender is going to sleep.
+    Asleep,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
@@ -133,7 +135,7 @@ pub enum Msg {
     Dial { id: u64, port: u16, key: [u8; 32] },
     /// Where the Mac sits, seen from Windows. Windows sends it after connecting, either side when it changes.
     Side(Side),
-    /// Whether someone could use the sender right now: false when its lid is closed or it is locked.
+    /// Whether someone could use the sender right now: false when it is locked.
     /// The mouse must not go there then.
     Present(bool),
 }

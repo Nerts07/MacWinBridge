@@ -1,7 +1,7 @@
 //! Physical Windows keys (set 1 scan codes) to Mac virtual key codes, and back.
 //!
 //! Keys map by position, so the controlled laptop's own keyboard layout decides what is typed.
-use serde::{Deserialize, Serialize};
+//! That goes for the modifiers too: Ctrl is Control, Win is Option, and Alt is Command.
 
 pub const MEDIA: u16 = 0x100;
 pub const MEDIA_PLAY: u16 = MEDIA + 16;
@@ -18,34 +18,19 @@ pub const CONTROL: u16 = 59;
 pub const RIGHT_CONTROL: u16 = 62;
 pub const CAPS: u16 = 57;
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[serde(rename_all = "kebab-case")]
-pub enum Shortcuts {
-    /// Both habits work on the Mac: Ctrl+C copies, and Alt+Tab switches programs. Ctrl and the left Alt
-    /// are Cmd, Win is Control, and the right Alt (AltGr) is Option.
-    #[default]
-    CtrlIsCmd,
-    /// Keys sit where a Mac has them. Alt = Cmd, Win = Option, Ctrl = Control.
-    MacPosition,
-}
-
 /// Volume keys: they stay on Windows, because that is where the sound comes out.
 pub fn stays_local(scan: u16, ext: bool) -> bool {
     ext && matches!(scan, 0x20 | 0x2E | 0x30)
 }
 
-pub fn to_mac(scan: u16, ext: bool, shortcuts: Shortcuts) -> Option<u16> {
-    let (ctrl, win, alt) = match shortcuts {
-        Shortcuts::CtrlIsCmd => ([CMD, RIGHT_CMD], [CONTROL, RIGHT_CONTROL], [RIGHT_CMD, RIGHT_OPTION]),
-        Shortcuts::MacPosition => ([CONTROL, RIGHT_CONTROL], [OPTION, RIGHT_OPTION], [CMD, RIGHT_CMD]),
-    };
+pub fn to_mac(scan: u16, ext: bool) -> Option<u16> {
     Some(if ext {
         match scan {
             0x1C => 76,
-            0x1D => ctrl[1],
+            0x1D => RIGHT_CONTROL,
             0x35 => 75,
             0x37 => 105, // Print Screen: F13
-            0x38 => alt[1],
+            0x38 => RIGHT_CMD,
             0x45 => 71, // Num Lock: Clear
             0x47 => 115,
             0x48 => 126,
@@ -57,8 +42,8 @@ pub fn to_mac(scan: u16, ext: bool, shortcuts: Shortcuts) -> Option<u16> {
             0x51 => 121,
             0x52 => 114, // Insert: Help
             0x53 => 117,
-            0x5B => win[0],
-            0x5C => win[1],
+            0x5B => OPTION,
+            0x5C => RIGHT_OPTION,
             0x5D => 110,
             0x10 => MEDIA_PREV,
             0x19 => MEDIA_NEXT,
@@ -77,8 +62,8 @@ pub fn to_mac(scan: u16, ext: bool, shortcuts: Shortcuts) -> Option<u16> {
             84, 85, 82, 65, 255, 255, 10, 103, 111,                           // KP2 KP3 KP0 KP. - - ISO F11 F12
         ];
         match scan {
-            0x1D => ctrl[0],
-            0x38 => alt[0],
+            0x1D => CONTROL,
+            0x38 => CMD,
             _ => match *PLAIN.get(scan as usize)? {
                 255 => return None,
                 k => k as u16,
@@ -92,19 +77,14 @@ pub const EXTENDED: u16 = 0x100;
 
 /// The same table backwards: Mac key code to Windows scan code. Volume keys go along, because the
 /// sound comes out of Windows.
-pub fn to_windows(shortcuts: Shortcuts) -> std::collections::HashMap<u16, u16> {
+pub fn to_windows() -> std::collections::HashMap<u16, u16> {
     let mut m = std::collections::HashMap::new();
     for (ext, flag) in [(false, 0), (true, EXTENDED)] {
         for scan in 1..0x80 {
-            if let Some(mac) = to_mac(scan, ext, shortcuts) {
+            if let Some(mac) = to_mac(scan, ext) {
                 m.insert(mac, scan | flag);
             }
         }
-    }
-    if shortcuts == Shortcuts::CtrlIsCmd {
-        // A Mac keyboard has all its keys, so nothing has to double up in this direction.
-        m.insert(OPTION, 0x38);
-        m.insert(RIGHT_CMD, 0x1D | EXTENDED);
     }
     // Apple's keyboards call their track keys "fast" and "rewind".
     for (mac, scan) in [(MEDIA, 0x30), (MEDIA + 1, 0x2E), (MEDIA + 7, 0x20), (MEDIA + 19, 0x19), (MEDIA + 20, 0x10)] {
@@ -123,7 +103,7 @@ mod tests {
 
     #[test]
     fn well_known_keys() {
-        let m = |s, e| to_mac(s, e, Shortcuts::CtrlIsCmd);
+        let m = to_mac;
         for (scan, mac) in [(0x01, 53), (0x02, 18), (0x0B, 29), (0x0E, 51), (0x0F, 48), (0x10, 12), (0x1C, 36), (0x1E, 0), (0x2C, 6), (0x2D, 7), (0x2E, 8), (0x2F, 9), (0x32, 46), (0x35, 44), (0x36, 60), (0x39, 49), (0x3B, 122), (0x44, 109), (0x47, 89), (0x53, 65), (0x56, 10), (0x57, 103), (0x58, 111)] {
             assert_eq!(m(scan, false), Some(mac), "scan {scan:#x}");
         }
@@ -134,29 +114,24 @@ mod tests {
 
     #[test]
     fn modifiers() {
-        assert_eq!(to_mac(0x1D, false, Shortcuts::CtrlIsCmd), Some(CMD));
-        assert_eq!(to_mac(0x38, false, Shortcuts::CtrlIsCmd), Some(RIGHT_CMD));
-        assert_eq!(to_mac(0x38, true, Shortcuts::CtrlIsCmd), Some(RIGHT_OPTION));
-        assert_eq!(to_mac(0x5B, true, Shortcuts::CtrlIsCmd), Some(CONTROL));
-        assert_eq!(to_mac(0x1D, false, Shortcuts::MacPosition), Some(CONTROL));
-        assert_eq!(to_mac(0x38, false, Shortcuts::MacPosition), Some(CMD));
-        assert_eq!(to_mac(0x38, true, Shortcuts::MacPosition), Some(RIGHT_CMD));
+        for (scan, ext, mac) in [(0x1D, false, CONTROL), (0x5B, true, OPTION), (0x38, false, CMD), (0x1D, true, RIGHT_CONTROL), (0x5C, true, RIGHT_OPTION), (0x38, true, RIGHT_CMD)] {
+            assert_eq!(to_mac(scan, ext), Some(mac));
+        }
     }
 
     #[test]
     fn there_and_back() {
-        let w = to_windows(Shortcuts::CtrlIsCmd);
-        for (mac, scan) in [(CMD, 0x1D), (CONTROL, 0x15B), (OPTION, 0x38), (SHIFT, 0x2A), (8, 0x2E), (123, 0x14B), (36, 0x1C), (76, 0x11C), (51, 0x0E), (117, 0x153), (122, 0x3B), (MEDIA_PLAY, 0x122), (MEDIA, 0x130)] {
+        let w = to_windows();
+        for (mac, scan) in [(CMD, 0x38), (CONTROL, 0x1D), (OPTION, 0x15B), (SHIFT, 0x2A), (8, 0x2E), (123, 0x14B), (36, 0x1C), (76, 0x11C), (51, 0x0E), (117, 0x153), (122, 0x3B), (MEDIA_PLAY, 0x122), (MEDIA, 0x130)] {
             assert_eq!(w.get(&mac), Some(&scan), "Mac key {mac}");
         }
         for (mac, scan) in &w {
-            if *mac < MEDIA && *mac != OPTION {
-                assert_eq!(to_mac(scan & 0xFF, scan & EXTENDED != 0, Shortcuts::CtrlIsCmd), Some(*mac));
+            if *mac < MEDIA {
+                assert_eq!(to_mac(scan & 0xFF, scan & EXTENDED != 0), Some(*mac));
             }
         }
         // Every letter, digit and arrow of a Mac keyboard has a counterpart.
         assert!((0..=50).filter(|k| ![10, 52].contains(k)).all(|k| w.contains_key(&k)));
-        assert_eq!(to_windows(Shortcuts::MacPosition)[&CMD], 0x38);
     }
 
     #[test]
@@ -164,8 +139,7 @@ mod tests {
         let mut seen = std::collections::HashMap::new();
         for ext in [false, true] {
             for scan in 0..0x80 {
-                // The left Alt shares Cmd with the right Ctrl on purpose.
-                if let Some(k) = to_mac(scan, ext, Shortcuts::CtrlIsCmd).filter(|_| (scan, ext) != (0x38, false)) {
+                if let Some(k) = to_mac(scan, ext) {
                     assert_eq!(seen.insert(k, (scan, ext)), None, "Mac key {k}");
                 }
             }

@@ -22,6 +22,8 @@ const PING_BUSY: Duration = Duration::from_millis(50);
 /// Controlling the Mac without hearing from it for this long gives control back to Windows.
 pub const STALL: Duration = Duration::from_secs(1);
 pub const TIMEOUT: Duration = Duration::from_millis(3500);
+/// The reason in `Event::Down` when the other laptop went to sleep.
+pub const ASLEEP: &str = "the other laptop is asleep";
 pub const PAIRING_TIME: Duration = Duration::from_secs(300);
 const AUDIO_HISTORY: usize = 64;
 const HANDSHAKES_PER_SECOND: u32 = 40;
@@ -134,7 +136,10 @@ pub struct Core {
     mouse_seen: u32,
     history: VecDeque<Audio>,
 
+    /// By the user.
     paused: bool,
+    /// Because this laptop is closed or sleeping.
+    asleep: bool,
     active: bool,
     stalled: bool,
     heard: Instant,
@@ -185,6 +190,7 @@ impl Core {
             mouse_seen: 0,
             history: VecDeque::new(),
             paused: false,
+            asleep: false,
             active: false,
             stalled: false,
             heard: now,
@@ -255,6 +261,24 @@ impl Core {
         self.retry_now(now);
     }
 
+    /// The same because this laptop sleeps, with a word to the other one.
+    pub fn set_asleep(&mut self, on: bool, now: Instant, out: &mut Out) {
+        if on {
+            // More than once, because nobody will be there to repeat it.
+            for _ in 0..4 {
+                self.datagram(&[Frame::Asleep], now, out);
+            }
+            self.drop_session("this laptop is closed or asleep", out);
+            self.unproven = None;
+        }
+        self.asleep = on;
+        self.retry_now(now);
+    }
+
+    fn is_off(&self) -> bool {
+        self.paused || self.asleep
+    }
+
     pub fn send(&mut self, ch: u8, msg: &Msg) {
         if self.cur.is_some() {
             self.tx[ch as usize].push(wire::encode(msg));
@@ -323,7 +347,7 @@ impl Core {
 
     /// Anything invalid is dropped without a reply, so strangers cannot tell that we are here.
     pub fn handle(&mut self, p: &[u8], from: SocketAddr, now: Instant, out: &mut Out) {
-        if self.paused {
+        if self.is_off() {
             return;
         }
         let r = match p.first() {
@@ -551,6 +575,13 @@ impl Core {
                         }
                     }
                 }
+                Frame::Asleep => {
+                    self.drop_session(ASLEEP, out);
+                    // Nothing to hurry for: look only now and then until it wakes.
+                    self.hs_tries = 60;
+                    self.hs_next = now + Duration::from_secs(2);
+                    return;
+                }
                 Frame::Bye => {
                     self.drop_session("the other side quit", out);
                     self.hs_next = now + Duration::from_secs(1);
@@ -593,7 +624,7 @@ impl Core {
             self.drop_session("no answer", out);
             self.hs_next = now;
         }
-        if self.initiator && !self.paused && self.cur.is_none() {
+        if self.initiator && !self.is_off() && self.cur.is_none() {
             let _ = self.reach_out(now, out);
         }
         if self.cur.is_none() {
@@ -712,7 +743,7 @@ impl Core {
         let mut d: Vec<Instant> = vec![];
         d.extend(self.pairing.as_ref().map(|p| p.until));
         if self.cur.is_none() {
-            if self.initiator && !self.paused {
+            if self.initiator && !self.is_off() {
                 match &self.pairing {
                     Some(p) => d.push(p.retry),
                     None if self.peer.is_some() => d.push(self.hs_next),

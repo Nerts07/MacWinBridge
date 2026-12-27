@@ -79,7 +79,7 @@ type Stay = (Side, bool, u32, u32, (i32, i32));
 
 impl Lines {
     fn read(&self) {
-        let keys = keymap::to_windows(keymap::Shortcuts::default());
+        let keys = keymap::to_windows();
         for l in std::io::stdin().lines().map_while(Result::ok) {
             let w: Vec<&str> = l.split_whitespace().collect();
             let n = |i: usize| w.get(i).and_then(|v| v.parse::<i32>().ok());

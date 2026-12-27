@@ -68,6 +68,9 @@ pub fn init_process() {
     }
 }
 
+/// Only the Mac pauses for sleep. When Windows sleeps, the connection simply ends.
+pub fn watch_sleep(_: impl Fn() + Send + Sync + 'static) {}
+
 /// 1 ms timers cost battery, so they are only on while one laptop controls the other.
 pub fn precise_timers(on: bool) {
     static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

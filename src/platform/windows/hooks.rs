@@ -7,13 +7,14 @@ use super::inject::OURS;
 use crate::config::Config;
 use crate::edge::{self, Rect};
 use crate::input::{Capture, Captured, Fate, Keys};
-use crate::keymap::{self, Shortcuts};
+use crate::keymap;
 use crate::net::wire::Side;
 use anyhow::{Context, Result, anyhow};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::*};
 use std::sync::{Mutex, mpsc};
 use std::thread;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
 use windows::Win32::Security::TOKEN_QUERY;
@@ -24,6 +25,9 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, w};
+
+/// Standing still for this long makes a place the one to come back to.
+const RESTING: Duration = Duration::from_millis(400);
 
 const SWITCH: u32 = WM_APP + 1;
 const COME_BACK: u32 = WM_APP + 2;
@@ -39,6 +43,8 @@ static X: AtomicI32 = AtomicI32::new(0);
 static Y: AtomicI32 = AtomicI32::new(0);
 static MOVED: AtomicBool = AtomicBool::new(false);
 static SETTINGS: Mutex<Option<(Config, Side)>> = Mutex::new(None);
+/// Where the pointer belongs while it is parked.
+static HOME: Mutex<(i32, i32)> = Mutex::new((0, 0));
 static SCREENS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
 
 thread_local! {
@@ -56,13 +62,15 @@ struct State {
     corner: f64,
     speed: f64,
     scroll: f64,
-    shortcuts: Shortcuts,
 
     away: bool,
     epoch: u32,
     travel: (f64, f64),
-    /// Where the pointer was before it went to the Mac.
+    /// Where the pointer was before it went to the Mac. That is where it comes back.
     home: POINT,
+    /// Where the pointer last rested, that is, before the current movement began.
+    rest: POINT,
+    last_move: Instant,
     /// Tagged with the virtual key.
     keys: Keys<KeyId>,
     buttons_here: u8,
@@ -109,8 +117,8 @@ impl Capture for Hooks {
         post(SWITCH, 0, 0);
     }
 
-    fn come_back(&self, epoch: Option<u32>, pos: Option<u16>) {
-        post(COME_BACK, epoch.map_or(0, |e| e as usize), pos.map_or(-1, |p| p as isize));
+    fn come_back(&self, epoch: Option<u32>, _: Option<u16>) {
+        post(COME_BACK, epoch.map_or(0, |e| e as usize), 0);
     }
 
     fn reload(&self, cfg: &Config, edge: Side) {
@@ -125,6 +133,16 @@ impl Capture for Hooks {
 
 pub fn screens() -> Vec<Rect> {
     SCREENS.lock().unwrap().clone()
+}
+
+/// The pointer, or where it belongs while it is parked.
+pub fn pointer() -> (i32, i32) {
+    if AWAY.load(SeqCst) {
+        return *HOME.lock().unwrap();
+    }
+    let mut p = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
 }
 
 pub fn locked() -> bool {
@@ -161,11 +179,12 @@ fn setup(tx: mpsc::Sender<Captured>) -> Result<()> {
             corner: 0.0,
             speed: 1.0,
             scroll: 1.0,
-            shortcuts: Shortcuts::default(),
             away: false,
             epoch: 0,
             travel: (0.0, 0.0),
             home: POINT::default(),
+            rest: POINT::default(),
+            last_move: Instant::now(),
             keys: Keys::default(),
             buttons_here: 0,
             buttons_there: 0,
@@ -184,11 +203,11 @@ fn run() {
     while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 {
         if m.hwnd.is_invalid() {
             with_state(|s| match m.message {
-                SWITCH if s.away => s.exit(None),
+                SWITCH if s.away => s.exit(),
                 SWITCH => {
                     s.enter(None);
                 }
-                COME_BACK if s.away && (m.wParam.0 == 0 || m.wParam.0 == s.epoch as usize) => s.exit(u16::try_from(m.lParam.0).ok()),
+                COME_BACK if s.away && (m.wParam.0 == 0 || m.wParam.0 == s.epoch as usize) => s.exit(),
                 RELOAD => s.reload(),
                 _ => {}
             });
@@ -212,7 +231,7 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -
             LOCKED.store(true, Relaxed);
             with_state(|s| {
                 if s.away {
-                    s.exit(None);
+                    s.exit();
                 }
                 s.send(Captured::Locked);
             });
@@ -260,7 +279,6 @@ impl State {
             self.corner = c.corner as f64;
             self.speed = c.mouse_speed;
             self.scroll = c.scroll_speed;
-            self.shortcuts = c.shortcuts;
         }
     }
 
@@ -316,6 +334,12 @@ impl State {
         }
         unsafe {
             let _ = GetCursorPos(&mut self.home);
+            if pos.is_some() {
+                // Pushed over the edge. The user was working where that push began, not at the edge.
+                let p = edge::clamp(&self.screens, (self.rest.x as f64, self.rest.y as f64));
+                self.home = POINT { x: p.0 as i32, y: p.1 as i32 };
+            }
+            *HOME.lock().unwrap() = (self.home.x, self.home.y);
             // Out of the way in the last pixel, where the arrow is not visible.
             let last = self.screens.iter().copied().max_by(|a, b| (a.r + a.b).total_cmp(&(b.r + b.b)));
             if let Some(r) = last {
@@ -337,18 +361,18 @@ impl State {
         true
     }
 
-    fn exit(&mut self, pos: Option<u16>) {
-        self.away = false;
-        AWAY.store(false, Relaxed);
-        self.send(Captured::Exit { epoch: self.epoch });
-        let p = match pos {
-            Some(p) => edge::arrival(&self.screens, self.side, p, 1.0),
-            None => (self.home.x as f64, self.home.y as f64),
-        };
+    /// The pointer goes on where it was, however the user came back.
+    fn exit(&mut self) {
         unsafe {
             SetThreadExecutionState(ES_CONTINUOUS);
-            let _ = SetCursorPos(p.0 as i32, p.1 as i32);
+            let _ = SetCursorPos(self.home.x, self.home.y);
         }
+        self.away = false;
+        self.last_move = Instant::now();
+        self.rest = self.home;
+        // After the pointer is in place, so that `pointer` never reports the parking spot.
+        AWAY.store(false, SeqCst);
+        self.send(Captured::Exit { epoch: self.epoch });
     }
 
     /// Returns true if Windows must not see the event.
@@ -400,6 +424,12 @@ impl State {
     }
 
     fn moved(&mut self, to: POINT) -> bool {
+        if !self.away {
+            if self.last_move.elapsed() > RESTING {
+                let _ = unsafe { GetCursorPos(&mut self.rest) };
+            }
+            self.last_move = Instant::now();
+        }
         if self.away {
             // The pointer stands still because these events are swallowed, so the difference to it
             // is exactly this movement, with the user's own Windows pointer speed applied.
@@ -452,14 +482,14 @@ impl State {
             (scan, ext) = (full as u16 & 0xFF, full >> 8 == 0xE0);
         }
         let id = (scan, ext);
-        let code = keymap::to_mac(scan, ext, self.shortcuts);
+        let code = keymap::to_mac(scan, ext);
         let down = !e.flags.contains(LLKHF_UP);
 
         if down && e.vkCode == 'B' as u32 && !self.keys.is_eaten(id) {
             let held = |k| self.keys.is_down((k, false)) || self.keys.is_down((k, true));
             if held(0x1D) && held(0x38) {
                 if self.away {
-                    self.exit(None);
+                    self.exit();
                     self.keys.eat(id);
                     return true;
                 }

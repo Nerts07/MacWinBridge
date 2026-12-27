@@ -1,5 +1,4 @@
 //! Settings (`config.toml`, meant to be edited) and secrets (`identity.json`, not meant to be).
-use crate::keymap::Shortcuts;
 use crate::net::core::Peer;
 use crate::net::crypto::{self, Key};
 use crate::net::wire::Side;
@@ -21,13 +20,12 @@ pub fn home() -> PathBuf {
     Path::new(&base).join(".bridge")
 }
 
-/// `shortcuts`, the speeds and `corner` count on the laptop whose mouse and keyboard are used.
+/// The speeds and `corner` count on the laptop whose mouse and keyboard are used.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
     /// Where the Mac sits, seen from the Windows laptop. Both laptops keep the same value.
     pub side: Side,
-    pub shortcuts: Shortcuts,
     pub mouse_speed: f64,
     pub scroll_speed: f64,
     /// Pixels at each end of the edge that never switch.
@@ -46,7 +44,6 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             side: Side::Right,
-            shortcuts: Shortcuts::default(),
             mouse_speed: 1.0,
             scroll_speed: 1.0,
             corner: 40,
@@ -169,7 +166,8 @@ mod tests {
         let c = Config { side: Side::Left, volume: 30, ..Config::default() };
         c.save(&dir).unwrap();
         assert_eq!(Config::load(&dir).unwrap().side, Side::Left);
-        fs::write(dir.join("config.toml"), "side = \"top\"").unwrap();
+        // A setting from an older version must not get in the way.
+        fs::write(dir.join("config.toml"), "side = \"top\"\nshortcuts = \"ctrl-is-cmd\"").unwrap();
         let c = Config::load(&dir).unwrap();
         assert_eq!((c.side, c.volume), (Side::Top, 100));
         fs::write(dir.join("config.toml"), "side = \"behind\"").unwrap();

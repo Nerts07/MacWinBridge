@@ -8,6 +8,7 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CGPoint};
 use objc2_core_graphics::*;
 use objc2_foundation::NSPoint;
+use std::sync::Mutex;
 use std::time::Instant;
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -45,9 +46,29 @@ fn lid_closed() -> bool {
     }
 }
 
+/// When macOS announced that it goes to sleep or shuts down.
+static ASLEEP: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn set_asleep(on: bool) {
+    *ASLEEP.lock().unwrap() = on.then(Instant::now);
+}
+
+/// If the news of waking up got lost, or a shutdown was called off, a lit screen counts as awake.
+/// Otherwise Bridge would sleep forever.
+fn is_asleep() -> bool {
+    let mut a = ASLEEP.lock().unwrap();
+    if a.is_some_and(|t| t.elapsed().as_secs() >= 15) && !CGDisplayIsAsleep(CGMainDisplayID()) {
+        *a = None;
+    }
+    a.is_some()
+}
+
 /// Whether there is a screen to work on. A closed MacBook has one only with an external display. A
 /// screen that merely sleeps counts, because the mouse wakes it.
 pub fn present() -> bool {
+    if is_asleep() {
+        return false;
+    }
     let mut ids = [0u32; 16];
     let mut n = 0;
     unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut n) };

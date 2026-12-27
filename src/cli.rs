@@ -341,6 +341,8 @@ fn describe(s: &Status) -> Vec<String> {
         "waiting for the other laptop to pair".yellow().to_string()
     } else if s.connected {
         format!("{} {} ({})", "connected to".green(), other.unwrap_or_default().bold(), s.peer_addr.clone().unwrap_or_default())
+    } else if let (true, Some(o)) = (s.other_asleep, &other) {
+        format!("{} until {o} wakes up", "asleep".blue())
     } else if let Some(o) = other {
         format!("{} {o}", "looking for".yellow())
     } else {
@@ -353,7 +355,7 @@ fn describe(s: &Status) -> Vec<String> {
     let (here, there) = if s.is_mac { ("this Mac", "Windows") } else { ("this laptop", "the Mac") };
     row("Controlling", if s.away { there.blue().to_string() } else { here.to_string() });
     if s.connected && s.other_closed {
-        row("", format!("{there} is closed or locked, the mouse stays here"));
+        row("", format!("{there} is locked, the mouse stays here"));
     }
     if s.visited {
         row("", format!("{} {there}", "controlled from".blue()));
@@ -511,6 +513,10 @@ fn doctor() -> Result<()> {
     }
     if s.paired_with.is_none() {
         bad("Not paired", "Run `bridge pair` on the Mac, then type its code on Windows.");
+        return Ok(());
+    }
+    if s.other_asleep {
+        hint(&format!("{} is asleep. Bridge connects by itself when it wakes.", s.paired_with.as_deref().unwrap_or("The other laptop")));
         return Ok(());
     }
     if !s.connected {

@@ -408,3 +408,22 @@ fn lost_audio_is_sent_again() {
     got.sort_by_key(|a| a.seq);
     assert_eq!(got, [pcm(0), pcm(1), pcm(2)]);
 }
+
+#[test]
+fn a_sleeping_mac_is_left_alone_and_found_again() {
+    let mut n = Net::paired();
+    let t = n.now;
+    let mut out = Out::default();
+    n.mac.set_asleep(true, t, &mut out);
+    n.put(false, out);
+    n.run(20);
+    assert!(n.win_events.iter().any(|(_, e)| *e == Event::Down(ASLEEP)));
+    n.tape.clear();
+    n.run(60_000);
+    assert!(n.tape.iter().all(|(from_win, _)| *from_win), "a sleeping Mac answers nothing");
+    assert!(n.tape.len() <= 45, "{} packets in a minute", n.tape.len());
+    let t = n.now;
+    n.mac(|c| c.set_asleep(false, t, &mut Out::default()));
+    n.run(3500);
+    assert!(n.win.is_up() && n.mac.is_up());
+}

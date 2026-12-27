@@ -6,7 +6,7 @@ use crate::desk::Desk;
 use anyhow::{Context, Result, bail};
 use objc2::rc::autoreleasepool;
 use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace};
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillPowerOffNotification, NSWorkspaceWillSleepNotification};
 use objc2_foundation::{NSActivityOptions, NSArray, NSProcessInfo, NSString, NSURL};
 use std::fs::{self, OpenOptions};
 use std::io::{IsTerminal, Write};
@@ -61,6 +61,23 @@ pub fn init_process() {
 
 pub fn raise_thread_priority() {
     unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
+}
+
+/// Calls `changed` when the Mac goes to sleep, wakes up or shuts down; `input::present` has the
+/// answer by then. Must be called on the main thread, which also receives the news.
+pub fn watch_sleep(changed: impl Fn() + Send + Sync + 'static) {
+    let changed = std::sync::Arc::new(changed);
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    let news = unsafe { [(NSWorkspaceWillSleepNotification, true), (NSWorkspaceWillPowerOffNotification, true), (NSWorkspaceDidWakeNotification, false)] };
+    for (name, asleep) in news {
+        let changed = changed.clone();
+        let block = block2::RcBlock::new(move |_: std::ptr::NonNull<objc2_foundation::NSNotification>| {
+            input::set_asleep(asleep);
+            changed();
+        });
+        // For as long as the program runs.
+        std::mem::forget(unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) });
+    }
 }
 
 /// macOS needs no help with this.

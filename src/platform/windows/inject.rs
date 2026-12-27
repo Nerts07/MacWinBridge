@@ -3,9 +3,8 @@ use super::hooks;
 use crate::edge::{Point, Rect};
 use crate::input::Actor;
 use crate::keymap::EXTENDED;
-use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, XBUTTON1, XBUTTON2};
+use windows::Win32::UI::WindowsAndMessaging::{XBUTTON1, XBUTTON2};
 
 /// Marks our own events, so that the hooks do not take them for the user's.
 pub const OURS: usize = 0x0B71D6E;
@@ -28,15 +27,15 @@ fn absolute(v: f64, from: f64, to: f64) -> i32 {
 
 impl Actor for WinActor {
     const IS_MAC: bool = false;
+    const KEEPS_PLACE: bool = true;
 
     fn screens(&self) -> Vec<Rect> {
         hooks::screens()
     }
 
     fn pointer(&self) -> Point {
-        let mut p = POINT::default();
-        let _ = unsafe { GetCursorPos(&mut p) };
-        (p.x as f64, p.y as f64)
+        let p = hooks::pointer();
+        (p.0 as f64, p.1 as f64)
     }
 
     fn move_to(&mut self, p: Point, _: f64, _: f64) {

@@ -11,7 +11,7 @@ It's written in Rust and runs from the tray. The command is `bridge`.
 
 ## Status
 
-Version 0.3.1 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
+Version 0.4.0 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
 
 ## What you need
 
@@ -76,6 +76,10 @@ Bridge assumes the Mac sits to the right of the Windows laptop. Push the pointer
 
 There's a hotkey as well: **Ctrl+Alt+B** on the Windows keyboard, **Control+Option+B** on the Mac's.
 
+On Windows the pointer stays where it was. When you come back, or when the Mac takes over, it carries on from the spot where you last used it.
+
+Close the MacBook, put it to sleep or shut it down, and Bridge sleeps too: your mouse comes back, the sound stops and the connection closes. It picks up again a few seconds after the Mac wakes.
+
 You can close the terminal whenever you like. Bridge stays in the tray (the menu bar on the Mac), and typing `bridge` opens the live view again.
 
 | Command | What it does |
@@ -96,34 +100,27 @@ You can close the terminal whenever you like. Bridge stays in the tray (the menu
 
 ### Copying files
 
-Press **Ctrl+C** on some files, switch laptops, and press **Ctrl+V** in the folder where you want them. On the Mac's own keyboard it's Cmd+C and Cmd+V.
+Copy some files the way you always do on that laptop, switch to the other one, and paste them into a folder there. Windows wants Ctrl+C and Ctrl+V. The Mac wants Command, which is Alt on a Windows keyboard: Alt+C and Alt+V.
 
 Big files start travelling when you paste. Anything up to 64 MB is fetched as soon as you switch, so it pastes instantly and into any program. If the Wi-Fi drops in the middle of a copy, it carries on where it stopped: Explorer waits up to a minute for that, the Mac and `bridge paste` up to ten. While you're controlling the other laptop or listening to its sound, copying slows down when it would get in the way.
 
 On Windows you get Explorer's usual progress window. The Mac shows progress in the menu bar, and the file appears in the folder once it's complete.
 
-One catch on the Mac: right-click > Paste in Finder doesn't know about big files that are still on Windows. Press Ctrl+V or Cmd+V for those, or pick **Paste files from Windows** in Bridge's menu.
+One catch on the Mac: right-click > Paste in Finder doesn't know about big files that are still on Windows. Press Command+V (Alt+V on a Windows keyboard) for those, or pick **Paste files from Windows** in Bridge's menu.
 
 Existing files are safe. The Mac keeps both versions and Explorer asks.
 
 ### Shortcuts
 
-Your habits come with you. Both Ctrl and the left Alt act as Command on the Mac, so Ctrl+C copies and Alt+Tab switches apps. The keys on a Windows keyboard turn into these on the Mac:
+Each key does what its position on the other keyboard says, in both directions:
 
-| You press | The Mac gets | Example |
+| Windows keyboard | Mac keyboard | Example |
 |---|---|---|
-| Ctrl | Cmd | Ctrl+C and Ctrl+V copy and paste |
-| Alt (left) | Cmd | Alt+Tab switches apps, Alt+Q quits one |
-| Win | Control | Win+arrow changes the desktop |
-| Alt (right) | Option | for special characters and Option shortcuts |
+| Ctrl | Control | Ctrl+C on Windows, Control+C in a Mac terminal |
+| Win | Option | Win+arrow jumps a word on the Mac |
+| Alt | Command | Alt+Tab switches apps, Alt+C and Alt+V copy and paste on the Mac |
 
-And the keys on a Mac keyboard turn into these on Windows:
-
-| You press | Windows gets | Example |
-|---|---|---|
-| Cmd | Ctrl | Cmd+C and Cmd+V copy and paste |
-| Control | Win | Control opens the Start menu |
-| Option | Alt | Option+Tab switches programs |
+So on the Mac you use Alt for everything a Mac does with Command. When you control Windows from the Mac's keyboard, Control is Ctrl: Control+C copies there, and Command+Tab switches programs.
 
 Volume keys always change the volume on Windows, since that's where the sound comes out. Play, next and previous go to the laptop you're controlling.
 
@@ -133,7 +130,6 @@ The commands cover nearly everything. A few extras live in `.bridge/config.toml`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `shortcuts` | `"ctrl-is-cmd"` | set it to `"mac-position"` for keys where a Mac has them: Alt is Cmd, Win is Option, Ctrl is Control (Ctrl+C then no longer copies) |
 | `mouse_speed`, `scroll_speed` | `1.0` | speed on the other laptop |
 | `corner` | `40` | pixels at the ends of the edge that never switch, so you can still hit buttons in the corners |
 | `max_audio_delay_ms` | `150` | how much sound to buffer at most when the Wi-Fi is bad (Windows) |
@@ -141,7 +137,7 @@ The commands cover nearly everything. A few extras live in `.bridge/config.toml`
 | `fetch_ahead_mb` | `64` | files up to this size are fetched when you switch |
 | `port` | `47800` | has to match on both laptops |
 
-`shortcuts`, the two speeds and `corner` count on the laptop whose mouse and keyboard you're using.
+The two speeds and `corner` count on the laptop whose mouse and keyboard you're using.
 
 ## Updating
 
