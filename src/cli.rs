@@ -352,6 +352,9 @@ fn describe(s: &Status) -> Vec<String> {
     }
     let (here, there) = if s.is_mac { ("this Mac", "Windows") } else { ("this laptop", "the Mac") };
     row("Controlling", if s.away { there.blue().to_string() } else { here.to_string() });
+    if s.connected && s.other_closed {
+        row("", format!("{there} is closed or locked, the mouse stays here"));
+    }
     if s.visited {
         row("", format!("{} {there}", "controlled from".blue()));
     }

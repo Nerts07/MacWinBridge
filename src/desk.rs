@@ -15,7 +15,7 @@ use crate::net::wire::{Audio, AudioHealth, CH_INPUT, Msg, Side};
 use crate::platform;
 use anyhow::{Result, bail};
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -44,6 +44,8 @@ struct Visit {
     /// Our edge that leads back.
     exit: Side,
     pos: Point,
+    /// Where the pointer really was when we last looked.
+    seen: Point,
     /// Travel already applied.
     done: (i32, i32),
     screens: Vec<Rect>,
@@ -72,9 +74,10 @@ impl<A: Actor> Visited<A> {
             None => screens.iter().find(|s| s.contains((0.0, 0.0))).or(screens.first()).map_or((0.0, 0.0), |s| ((s.l + s.r) / 2.0, (s.t + s.b) / 2.0)),
         };
         self.actor.wake();
+        let seen = self.actor.pointer();
         self.actor.move_to(p, 0.0, 0.0);
         let now = Instant::now();
-        self.visit = Some(Visit { epoch, exit, pos: p, done: (0, 0), screens, keys: BTreeSet::new(), buttons: BTreeSet::new(), pasting: false, last: now, woke: now });
+        self.visit = Some(Visit { epoch, exit, pos: p, seen, done: (0, 0), screens, keys: BTreeSet::new(), buttons: BTreeSet::new(), pasting: false, last: now, woke: now });
     }
 
     /// Ends the visit and lets go of everything that is still held. Returns its number.
@@ -101,8 +104,18 @@ impl<A: Actor> Visited<A> {
         v.done = (x, y);
         let now = Instant::now();
         if now - v.last > Duration::from_millis(150) {
-            // This laptop's own mouse may have been used meanwhile.
-            v.pos = self.actor.pointer();
+            // This laptop's own mouse may have been used meanwhile. But if the pointer has not moved
+            // at all, the system is ignoring us (on the lock screen, say). Then keep counting, or
+            // the way back over the edge could never be reached.
+            let real = self.actor.pointer();
+            if (real.0 - v.seen.0).abs() > 1.0 || (real.1 - v.seen.1).abs() > 1.0 {
+                v.pos = real;
+                v.seen = real;
+            }
+            let screens = self.actor.screens();
+            if !screens.is_empty() {
+                v.screens = screens;
+            }
         }
         v.last = now;
         if now - v.woke > Duration::from_secs(20) {
@@ -149,6 +162,11 @@ struct Inner<A, S> {
     /// What the other laptop last said about itself.
     other: Mutex<Option<(bool, AudioHealth)>>,
     asked: Mutex<Option<Instant>>,
+    /// The other laptop is connected and understands being controlled.
+    ready: AtomicBool,
+    /// See `Msg::Present`.
+    present: AtomicBool,
+    other_present: AtomicBool,
 }
 
 pub struct Desk<A, S>(Arc<Inner<A, S>>);
@@ -171,10 +189,12 @@ impl<A: Actor, S: Sound> Desk<A, S> {
                 f.paste_pressed(move || h.lock().unwrap().paste())
             }));
         }
-        let me = Arc::new(Inner { is_mac, link, app, clip: Clip::new(files.clone()), files, sound, capture, here, away: AtomicU32::new(0), other: Mutex::default(), asked: Mutex::default() });
+        let me = Arc::new(Inner { is_mac, link, app, clip: Clip::new(files.clone()), files, sound, capture, here, away: AtomicU32::new(0), other: Mutex::default(), asked: Mutex::default(), ready: AtomicBool::new(false), present: AtomicBool::new(true), other_present: AtomicBool::new(true) });
         me.reload();
         let m = me.clone();
         thread::Builder::new().name("input".into()).spawn(move || m.forward(input))?;
+        let m = me.clone();
+        thread::Builder::new().name("presence".into()).spawn(move || m.watch_presence())?;
         Ok(Desk(me))
     }
 }
@@ -211,6 +231,32 @@ impl<A: Actor, S: Sound> Inner<A, S> {
     fn report(&self) {
         let input_ok = self.here.lock().unwrap().actor.allowed();
         self.send(Msg::Health { input_ok, audio: self.sound.health() });
+    }
+
+    /// Whether our mouse may go to the other laptop.
+    fn update_allowed(&self) {
+        self.capture.allow(self.ready.load(SeqCst) && self.other_present.load(SeqCst));
+    }
+
+    /// Notices when this laptop's lid is closed or it is locked, and sends the visitor home.
+    /// Looking costs a few microseconds, so twice a second during a visit is nothing.
+    fn watch_presence(&self) {
+        loop {
+            let (now, visited) = {
+                let h = self.here.lock().unwrap();
+                (h.actor.present(), h.visit.is_some())
+            };
+            if now != self.present.swap(now, SeqCst) {
+                log!("{}", if now { "this laptop can be used again" } else { "closed or locked: the mouse stays on the other laptop" });
+                self.send(Msg::Present(now));
+                self.refresh();
+            }
+            if !now {
+                self.go_back(None);
+                self.capture.come_back(None, None);
+            }
+            thread::sleep(Duration::from_millis(if visited { 500 } else { 1500 }));
+        }
     }
 
     // ---- This laptop's input goes to the other one ----
@@ -283,6 +329,12 @@ impl<A: Actor, S: Sound> Inner<A, S> {
             }
             self.away.store(0, SeqCst);
             self.capture.come_back(None, None);
+        }
+        let present = self.here.lock().unwrap().actor.present();
+        if !present {
+            self.present.store(false, SeqCst);
+            self.send(Msg::Present(false));
+            return refuse();
         }
         {
             let mut h = self.here.lock().unwrap();
@@ -369,7 +421,17 @@ impl<A: Actor, S: Sound> Inner<A, S> {
                 }
                 self.reload();
                 // Only a version that sends this can be controlled from here.
-                self.capture.allow(true);
+                self.ready.store(true, SeqCst);
+                self.update_allowed();
+                self.refresh();
+            }
+            Msg::Present(on) => {
+                self.other_present.store(on, SeqCst);
+                self.update_allowed();
+                if !on {
+                    self.away.store(0, SeqCst);
+                    self.capture.come_back(None, None);
+                }
                 self.refresh();
             }
             Msg::AudioWanted { on } => {
@@ -416,16 +478,20 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
             Event::Msg(m) => me.on_msg(m),
             Event::Up { .. } => {
                 me.files.set_up(true);
+                me.other_present.store(true, SeqCst);
                 me.report();
+                me.send(Msg::Present(me.present.load(SeqCst)));
                 if !me.is_mac {
                     me.send(Msg::Side(me.cfg().side));
-                    me.capture.allow(true);
+                    me.ready.store(true, SeqCst);
+                    me.update_allowed();
                 }
                 me.ask_for_sound();
             }
             Event::Stall => me.let_go(),
             Event::Down(_) => {
-                me.capture.allow(false);
+                me.ready.store(false, SeqCst);
+                me.update_allowed();
                 me.files.set_up(false);
                 me.let_go();
                 me.clip.reset();
@@ -443,8 +509,11 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
                 if !me.link.with(|c, _, _| c.is_up()) {
                     bail!("The other laptop is not connected. `bridge doctor` helps to find out why.");
                 }
-                if me.here.lock().unwrap().visit.is_some() {
+                let visited = me.here.lock().unwrap().visit.is_some();
+                if visited {
                     me.go_back(None);
+                } else if !me.capture.away() && !me.other_present.load(SeqCst) {
+                    bail!("The other laptop is closed or locked, so the mouse stays here.");
                 } else {
                     me.capture.switch();
                 }
@@ -467,6 +536,7 @@ impl<A: Actor, S: Sound> Role for Desk<A, S> {
     fn status(&self, s: &mut Status) {
         let me = &self.0;
         s.away = me.away.load(SeqCst) != 0;
+        s.other_closed = !me.other_present.load(SeqCst);
         s.files = me.files.status();
         s.pasteable = me.files.pasteable();
         s.notes.extend(me.capture.note());
@@ -508,6 +578,7 @@ mod tests {
     struct Fake {
         log: Vec<String>,
         at: Point,
+        frozen: bool,
     }
 
     impl Actor for Fake {
@@ -519,7 +590,9 @@ mod tests {
             self.at
         }
         fn move_to(&mut self, p: Point, _: f64, _: f64) {
-            self.at = p;
+            if !self.frozen {
+                self.at = p;
+            }
         }
         fn button(&mut self, at: Point, b: u8, down: bool) {
             self.log.push(format!("b{b}{}@{},{}", if down { "+" } else { "-" }, at.0, at.1));
@@ -530,6 +603,9 @@ mod tests {
         }
         fn wake(&mut self) {}
         fn allowed(&self) -> bool {
+            true
+        }
+        fn present(&self) -> bool {
             true
         }
     }
@@ -552,6 +628,28 @@ mod tests {
         assert_eq!(s.travel(1, 100, 5000), None);
         assert_eq!(s.actor.at.1, 999.0, "stops at the bottom");
         assert!(s.travel(1, -900, 4600).is_some());
+    }
+
+    #[test]
+    fn a_laptop_that_ignores_us_cannot_hold_the_mouse() {
+        let pause = |s: &mut Visited<Fake>| s.visit.as_mut().unwrap().last -= Duration::from_secs(1);
+        let mut s = visited();
+        s.actor.frozen = true;
+        s.enter(1, Side::Right, None);
+        // 750 pixels to the edge, in short strokes with pauses.
+        let left = (1..=20).find(|i| {
+            pause(&mut s);
+            s.travel(1, -50 * i, 0).is_some()
+        });
+        assert_eq!(left, Some(16));
+
+        // A pointer that does obey is followed when the laptop's own mouse moves it.
+        let mut s = visited();
+        s.enter(1, Side::Right, None);
+        s.actor.at = (20.0, 300.0);
+        pause(&mut s);
+        assert_eq!(s.travel(1, 10, 0), None);
+        assert_eq!(s.actor.at, (30.0, 300.0));
     }
 
     #[test]

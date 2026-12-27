@@ -133,6 +133,9 @@ pub enum Msg {
     Dial { id: u64, port: u16, key: [u8; 32] },
     /// Where the Mac sits, seen from Windows. Windows sends it after connecting, either side when it changes.
     Side(Side),
+    /// Whether someone could use the sender right now: false when its lid is closed or it is locked.
+    /// The mouse must not go there then.
+    Present(bool),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

@@ -20,10 +20,39 @@ unsafe extern "C" {
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
     fn IOPMAssertionDeclareUserActivity(name: *const CFString, kind: i32, id: *mut u32) -> i32;
+    fn IOServiceMatching(name: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+    /// Takes over the dictionary from `IOServiceMatching`.
+    fn IOServiceGetMatchingService(port: u32, matching: *mut std::ffi::c_void) -> u32;
+    fn IORegistryEntryCreateCFProperty(entry: u32, key: *const CFString, allocator: *const std::ffi::c_void, options: u32) -> *mut CFBoolean;
+    fn IOObjectRelease(object: u32) -> i32;
 }
 
 pub fn allowed() -> bool {
     unsafe { AXIsProcessTrusted() != 0 }
+}
+
+/// False on Macs without a lid.
+fn lid_closed() -> bool {
+    unsafe {
+        let power = IOServiceGetMatchingService(0, IOServiceMatching(c"IOPMrootDomain".as_ptr()));
+        if power == 0 {
+            return false;
+        }
+        let key = CFString::from_static_str("AppleClamshellState");
+        let state = IORegistryEntryCreateCFProperty(power, &*key, std::ptr::null(), 0);
+        IOObjectRelease(power);
+        std::ptr::NonNull::new(state).is_some_and(|s| CFRetained::from_raw(s).as_bool())
+    }
+}
+
+/// Whether there is a screen to work on. A closed MacBook has one only with an external display. A
+/// screen that merely sleeps counts, because the mouse wakes it.
+pub fn present() -> bool {
+    let mut ids = [0u32; 16];
+    let mut n = 0;
+    unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut n) };
+    let closed = lid_closed();
+    ids[..n as usize].iter().any(|id| !(closed && CGDisplayIsBuiltin(*id)))
 }
 
 /// Shows Apple's dialog, and puts Bridge into the Accessibility list.
@@ -261,6 +290,10 @@ impl Actor for MacInput {
 
     fn allowed(&self) -> bool {
         allowed()
+    }
+
+    fn present(&self) -> bool {
+        present()
     }
 
     fn ask_permission(&self) {

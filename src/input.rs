@@ -61,8 +61,10 @@ pub trait Actor: Send + 'static {
     fn key(&mut self, code: u16, down: bool, repeat: bool);
     /// Someone is here: light up the screen, do not start the screen saver.
     fn wake(&mut self);
-    /// Whether the system lets us control it now.
+    /// Whether the system lets us control it.
     fn allowed(&self) -> bool;
+    /// Whether there is a screen to work on: not with the lid closed, for example.
+    fn present(&self) -> bool;
     /// Help the user to allow it.
     fn ask_permission(&self) {}
 }

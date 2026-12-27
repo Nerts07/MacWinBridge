@@ -85,6 +85,10 @@ impl Actor for WinActor {
     fn wake(&mut self) {}
 
     fn allowed(&self) -> bool {
+        true
+    }
+
+    fn present(&self) -> bool {
         !hooks::locked()
     }
 }

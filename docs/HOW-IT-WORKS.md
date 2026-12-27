@@ -47,7 +47,7 @@ An idle connection costs two small packets a second. While the Mac is silent, no
 | Bridge or the Mac crashes | Same as above, and the Mac's speakers come back on. |
 | The network drops during a file copy | Copying continues from the same position. |
 | A laptop sleeps or restarts | They reconnect without pairing, normally within seconds. |
-| Windows locks | Both laptops get their own mouse and keyboard back. |
+| You close the other laptop, or Windows locks | Your mouse and keyboard come back within two seconds. The edge stays shut until the laptop is open again, even if it is still connected. |
 | Both laptops switch at the same moment | Windows goes first. |
 | macOS doesn't allow control | The mouse comes back, and the Mac opens the settings page. |
 

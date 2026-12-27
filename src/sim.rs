@@ -60,6 +60,9 @@ impl Actor for FakeActor {
     fn allowed(&self) -> bool {
         !crate::config::home().join("no-permission").exists()
     }
+    fn present(&self) -> bool {
+        !crate::config::home().join("lid-closed").exists()
+    }
     fn ask_permission(&self) {
         self.log.note("asks for permission".into());
     }

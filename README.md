@@ -11,7 +11,7 @@ It's written in Rust and runs from the tray. The command is `bridge`.
 
 ## Status
 
-Version 0.3.0 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
+Version 0.3.1 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
 
 ## What you need
 
@@ -108,14 +108,14 @@ Existing files are safe. The Mac keeps both versions and Explorer asks.
 
 ### Shortcuts
 
-Your habits come with you. The keys on a Windows keyboard turn into these on the Mac:
+Your habits come with you. Both Ctrl and the left Alt act as Command on the Mac, so Ctrl+C copies and Alt+Tab switches apps. The keys on a Windows keyboard turn into these on the Mac:
 
 | You press | The Mac gets | Example |
 |---|---|---|
 | Ctrl | Cmd | Ctrl+C and Ctrl+V copy and paste |
-| Ctrl+Tab | Cmd+Tab | switches apps |
+| Alt (left) | Cmd | Alt+Tab switches apps, Alt+Q quits one |
 | Win | Control | Win+arrow changes the desktop |
-| Alt | Option | |
+| Alt (right) | Option | for special characters and Option shortcuts |
 
 And the keys on a Mac keyboard turn into these on Windows:
 
@@ -133,7 +133,7 @@ The commands cover nearly everything. A few extras live in `.bridge/config.toml`
 
 | Setting | Default | What it does |
 |---|---|---|
-| `shortcuts` | `"ctrl-is-cmd"` | set it to `"mac-position"` for keys where a Mac has them: Alt is Cmd, Win is Option, Ctrl is Control |
+| `shortcuts` | `"ctrl-is-cmd"` | set it to `"mac-position"` for keys where a Mac has them: Alt is Cmd, Win is Option, Ctrl is Control (Ctrl+C then no longer copies) |
 | `mouse_speed`, `scroll_speed` | `1.0` | speed on the other laptop |
 | `corner` | `40` | pixels at the ends of the edge that never switch, so you can still hit buttons in the corners |
 | `max_audio_delay_ms` | `150` | how much sound to buffer at most when the Wi-Fi is bad (Windows) |

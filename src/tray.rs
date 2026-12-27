@@ -136,7 +136,7 @@ impl Items {
         } else if s.visited {
             (if s.is_mac { Look::OnMac } else { Look::OnWindows }, format!("Controlled from {other}"))
         } else {
-            (Look::Ready, format!("Connected to {other}"))
+            (Look::Ready, if s.other_closed { format!("{other} is closed or locked") } else { format!("Connected to {other}") })
         };
         let copying = s.files.as_ref().filter(|f| !f.finished);
         let text = match copying {

@@ -37,11 +37,16 @@ Password fields and the lock screen are off limits to other programs on a Mac. W
 
 ## The pointer won't leave the screen
 
+- Is the other laptop closed or locked? The pointer stays where you are until it's open again, and `bridge status` says so. This needs version 0.3.1 on both laptops.
 - Check `bridge status`. Is it connected, and is the side right?
 - The outer 40 pixels of the edge don't switch, so that you can still hit the buttons in the corners.
 - Bridge stays put while you hold a mouse button, and while a game has captured the mouse.
 - Going from the Mac to Windows needs version 0.3 or later on both laptops.
 - On Windows, a program running as administrator may be in front. Windows hides its input from other programs, so Bridge refuses to switch and avoids typing into it by accident. Click another window first. The Mac can't click or type in such a window either.
+
+## The mouse is stuck on the other laptop
+
+Press **Ctrl+Alt+B** on the Windows keyboard or **Control+Option+B** on the Mac's, whichever laptop you came from. That always works, even when the other laptop has frozen.
 
 ## Ctrl+Alt+Del and Win+L
 
