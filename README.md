@@ -157,4 +157,7 @@ To update later, run `git pull` and the same script again.
 
 - [Troubleshooting](docs/TROUBLESHOOTING.md) covers pairing problems, missing permissions, stuttering sound and uninstalling.
 - [How it works](docs/HOW-IT-WORKS.md) explains the encryption, what others on your network can see, and the source code.
-- [Third-party licenses](THIRD-PARTY.txt) lists the open-source libraries inside Bridge.
+
+## License
+
+[MIT](LICENSE). The open-source libraries inside Bridge have their own licenses, listed in [THIRD-PARTY.txt](THIRD-PARTY.txt).

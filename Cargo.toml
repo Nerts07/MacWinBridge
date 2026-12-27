@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.92"
 description = "Use a MacBook and a Windows laptop like one computer: mouse, keyboard, sound and clipboard, encrypted over your own Wi-Fi"
 repository = "https://github.com/Nerts07/MacWinBridge"
+license = "MIT"
 default-run = "bridge"
 
 [lib]
