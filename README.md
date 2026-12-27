@@ -151,7 +151,11 @@ sh scripts/install.sh
 
 To update later, run `git pull` and the same script again.
 
-`scripts\release.ps1` and `scripts/release.sh` make the files for a release and put them in `dist`. If the Mac can't reach GitHub, `scripts\pack.ps1` packs the source into `bridge-source.tar.gz`, which you can carry over on a USB stick.
+`scripts\release.ps1` and `scripts/release.sh` make the files for a release and put them in `dist`. If one of the laptops can't reach GitHub, pack the project on the other one with `scripts\pack.ps1` (Windows) or `sh scripts/pack.sh` (Mac). That makes `bridge-source.tar.gz` with everything in it. Carry it over on a USB stick, unpack it, and run the same scripts there:
+
+```sh
+mkdir -p bridge && tar -xzf bridge-source.tar.gz -C bridge && cd bridge
+```
 
 ## Help and background
 

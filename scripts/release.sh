@@ -11,6 +11,7 @@ ROOT=$(pwd)
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 NAME="Bridge-$VERSION-mac"
 OUT="dist/$NAME"
+REPO=Nerts07/MacWinBridge
 export MACOSX_DEPLOYMENT_TARGET=14.4
 # Compilers write file paths into programs. These options keep the user name out of them.
 SEP=$(printf '\037')
@@ -40,12 +41,12 @@ cp THIRD-PARTY.txt "$OUT/"
 echo "Created $ROOT/$OUT.zip"
 lipo -archs "$OUT/Bridge.app/Contents/MacOS/bridge"
 
-if command -v gh >/dev/null && gh release view "v$VERSION" >/dev/null 2>&1; then
-    gh release upload "v$VERSION" "$OUT.zip" "$OUT.zip.sha256" --clobber
+if command -v gh >/dev/null && gh release view "v$VERSION" -R "$REPO" >/dev/null 2>&1; then
+    gh release upload "v$VERSION" -R "$REPO" "$OUT.zip" "$OUT.zip.sha256" --clobber
     echo "Added to the release v$VERSION on GitHub."
 else
     echo
-    echo "To add it to the release, open https://github.com/Nerts07/MacWinBridge/releases, edit v$VERSION"
+    echo "To add it to the release, open https://github.com/$REPO/releases, edit v$VERSION"
     echo "and drag these two files in:"
     echo "  $OUT.zip"
     echo "  $OUT.zip.sha256"

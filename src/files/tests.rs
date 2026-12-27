@@ -336,3 +336,33 @@ fn explorer_pastes_beyond_4_gigabytes() {
         assert!(got == mark, "wrong data at {at}");
     }
 }
+
+/// As in real life: Bridge is one program and Explorer another.
+#[test]
+#[ignore = "opens Explorer's progress window"]
+fn explorer_pastes_a_folder_from_another_process() {
+    use crate::platform::explorer_test::{hand_over, paste_ticket};
+    const SOURCE: &str = "BRIDGE_TEST_SOURCE";
+    if let Some(src) = std::env::var_os(SOURCE).map(PathBuf::from) {
+        let (win, mac) = pair();
+        let id = offer(&mac, vec![src.join("My Folder")]);
+        hand_over(win, id, &src.join("ticket"));
+    }
+    let (src, dst) = (Dir::new("two-src"), Dir::new("two-dst"));
+    src.file("My Folder/a.txt", b"a");
+    src.file("My Folder/sub/b.bin", &noise(3_000_000));
+    src.file("My Folder/sub/deeper/c.txt", b"");
+    fs::create_dir_all(src.0.join("My Folder/empty")).unwrap();
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap()).args(["explorer_pastes_a_folder_from_another", "--ignored"]).env(SOURCE, &src.0).stdout(std::process::Stdio::null()).spawn().unwrap();
+    let ticket = src.0.join("ticket");
+    let t = Instant::now();
+    while !ticket.exists() && t.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let took = paste_ticket(&ticket, &dst.0);
+    let got = tree(&dst.0.join("My Folder"));
+    let _ = other.kill();
+    let _ = other.wait();
+    println!("pasted in {took:?}: {:?}", got.iter().map(|g| &g.0).collect::<Vec<_>>());
+    assert!(got == tree(&src.0.join("My Folder")), "contents differ");
+}
