@@ -23,7 +23,8 @@ if (Test-Path (Join-Path $root 'LICENSE')) { Copy-Item (Join-Path $root 'LICENSE
 # No personal path may slip through.
 foreach ($f in 'bridge.exe', 'bridgew.exe') {
     $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $folder $f)))
-    if ($text -match [regex]::Escape($env:USERNAME)) { throw "$f contains the user name" }
+    # Only whole paths count. A short name such as "max" also occurs in ordinary words.
+    if ($text.Contains("$env:USERPROFILE\")) { throw "$f contains paths with your user name" }
 }
 
 $zip = Join-Path $dist "$name.zip"

@@ -23,13 +23,17 @@ for T in aarch64-apple-darwin x86_64-apple-darwin; do
     cargo build --release --locked --bin bridge --target $T --target-dir target/dist
 done
 
-rm -rf "$OUT" "$OUT.zip"
-mkdir -p "$OUT"
 lipo -create -output target/dist/bridge target/dist/aarch64-apple-darwin/release/bridge target/dist/x86_64-apple-darwin/release/bridge
-if strings -a target/dist/bridge | grep -q "$(id -un)"; then
-    echo "The program contains the user name. Not packing it."
+# Only whole paths count. A short name such as "max" also occurs in ordinary words.
+if strings -a target/dist/bridge | grep -F "$HOME/" | head -5 | grep .; then
+    echo "Stopped: the program contains the paths above, which show your user name."
     exit 1
 fi
+
+# From here on, an error must not leave half a package behind.
+rm -rf "$OUT" "$OUT.zip" "$OUT.zip.sha256"
+trap '[ $? = 0 ] || { rm -rf "$OUT" "$OUT.zip"; echo "Stopped because of the error above. Nothing was packed."; }' EXIT
+mkdir -p "$OUT"
 sh scripts/bundle.sh target/dist/bridge "$OUT/Bridge.app"
 codesign --verify --strict "$OUT/Bridge.app"
 cp scripts/install.sh "$OUT/install.sh"
