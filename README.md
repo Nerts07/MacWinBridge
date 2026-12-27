@@ -15,40 +15,25 @@ Version 0.4.0 is young, so here is where it stands. The Windows side is tested, 
 
 ## What you need
 
-- Windows 10 or 11
-- macOS 14.4 or later
-- [Rust](https://rustup.rs) on both laptops
-- Apple's command line tools on the Mac: `xcode-select --install`
+- Windows 10 or 11 (64-bit)
+- macOS 14.4 or later, on Apple Silicon or Intel
 - A network where the two laptops can reach each other. Office and guest Wi-Fi often block that, and then [Windows can be the network](docs/TROUBLESHOOTING.md#let-the-mac-join-windows-directly).
 
 ## Install
 
-Each laptop builds its own copy. The first build takes a few minutes.
+Get both files from the [latest release](https://github.com/Nerts07/MacWinBridge/releases/latest). Use the same version on both laptops.
 
-**Windows**, in PowerShell:
+**Windows.** Unzip `Bridge-...-windows-x64.zip` and double-click `install.cmd`. It needs no administrator rights. Bridge isn't signed yet, so Windows may warn about an unknown publisher. Choose "More info", then "Run anyway".
 
-```powershell
-git clone https://github.com/Nerts07/MacWinBridge.git
-cd MacWinBridge
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-```
-
-**Mac**, in Terminal:
+**Mac.** Unzip `Bridge-...-mac.zip` in Downloads, open Terminal and run:
 
 ```sh
-git clone https://github.com/Nerts07/MacWinBridge.git
-cd MacWinBridge
-sh scripts/install.sh
+sh ~/Downloads/Bridge-*-mac/install.sh
 ```
 
-Both scripts put `bridge` on your PATH, start it, and turn on start at login.
+Please don't double-click `Bridge.app`. macOS refuses to open downloaded apps that aren't signed with a paid Apple developer account. The script removes the download mark from Bridge.app and installs it for you.
 
-No GitHub access on the Mac? Run `scripts\pack.ps1` on Windows, carry `bridge-source.tar.gz` over on a USB stick, and unpack it there:
-
-```sh
-mkdir -p bridge && tar -xzf bridge-source.tar.gz -C bridge && cd bridge
-sh scripts/install.sh
-```
+Both installers put `bridge` on your PATH, start it, and turn on start at login. If you'd rather compile it yourself, see [Build from source](#build-from-source).
 
 ### Pair the laptops
 
@@ -141,15 +126,35 @@ The two speeds and `corner` count on the laptop whose mouse and keyboard you're 
 
 ## Updating
 
-Run this in the project folder on both laptops, then the install script again:
+Download the new version and install it over the old one, on both laptops. You stay paired. The Mac will ask for its permissions again, because macOS ties them to the exact build.
+
+## Build from source
+
+You need [Rust](https://rustup.rs) on both laptops, and Apple's command line tools on the Mac (`xcode-select --install`).
 
 ```sh
-git pull
+git clone https://github.com/Nerts07/MacWinBridge.git
+cd MacWinBridge
 ```
 
-You stay paired. The Mac will ask for its permissions again, because macOS ties them to the exact build and Bridge isn't signed with a paid Apple developer account.
+Then build and install in one step. On Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+On the Mac:
+
+```sh
+sh scripts/install.sh
+```
+
+To update later, run `git pull` and the same script again.
+
+`scripts\release.ps1` and `scripts/release.sh` make the files for a release and put them in `dist`. If the Mac can't reach GitHub, `scripts\pack.ps1` packs the source into `bridge-source.tar.gz`, which you can carry over on a USB stick.
 
 ## Help and background
 
 - [Troubleshooting](docs/TROUBLESHOOTING.md) covers pairing problems, missing permissions, stuttering sound and uninstalling.
 - [How it works](docs/HOW-IT-WORKS.md) explains the encryption, what others on your network can see, and the source code.
+- [Third-party licenses](THIRD-PARTY.txt) lists the open-source libraries inside Bridge.

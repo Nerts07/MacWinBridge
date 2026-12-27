@@ -1,31 +1,41 @@
 #!/bin/sh
-# Builds Bridge.app and installs it for the current user. Run again to update.
+# Installs Bridge for the current user. Run again to update.
+# From a download it uses the Bridge.app next to it; in the source folder it builds first:
 #   sh scripts/install.sh
 set -eu
-cd "$(dirname "$0")/.."
+HERE=$(cd "$(dirname "$0")" && pwd)
 
 ID=local.bridge
 APP="$HOME/Applications/Bridge.app"
 LINK="$HOME/.local/bin/bridge"
-export MACOSX_DEPLOYMENT_TARGET=14.4
 
-[ "$(uname)" = Darwin ] || { echo "This script is for the Mac. On Windows use scripts\\install.ps1."; exit 1; }
+[ "$(uname)" = Darwin ] || { echo "This script is for the Mac."; exit 1; }
 if [ "$(printf '14.4\n%s\n' "$(sw_vers -productVersion)" | sort -V | head -1)" != 14.4 ]; then
     echo "Bridge needs macOS 14.4 or later. This Mac has $(sw_vers -productVersion)."
     exit 1
 fi
-if ! xcode-select -p >/dev/null 2>&1; then
-    echo "Apple's Command Line Tools are missing. Run:  xcode-select --install"
-    exit 1
-fi
-command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
-if ! command -v cargo >/dev/null; then
-    echo "Rust is missing. Install it from https://rustup.rs, open a new terminal and run this again."
-    exit 1
-fi
 
-echo "Building (a few minutes the first time)..."
-cargo build --release --bin bridge
+if [ -d "$HERE/Bridge.app" ]; then
+    NEW="$HERE/Bridge.app"
+    # Bridge has no paid Apple signature, so macOS would refuse to open it as a download.
+    xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
+else
+    cd "$HERE/.."
+    if ! xcode-select -p >/dev/null 2>&1; then
+        echo "Apple's Command Line Tools are missing. Run:  xcode-select --install"
+        exit 1
+    fi
+    command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
+    if ! command -v cargo >/dev/null; then
+        echo "Rust is missing. Install it from https://rustup.rs, open a new terminal and run this again."
+        exit 1
+    fi
+    echo "Building (a few minutes the first time)..."
+    MACOSX_DEPLOYMENT_TARGET=14.4 cargo build --release --bin bridge
+    NEW=target/Bridge.app
+    rm -rf "$NEW"
+    sh scripts/bundle.sh target/release/bridge "$NEW"
+fi
 
 UPDATE=no
 if [ -d "$APP" ]; then
@@ -33,36 +43,8 @@ if [ -d "$APP" ]; then
     "$APP/Contents/MacOS/bridge" stop || true
     rm -rf "$APP"
 fi
-
-mkdir -p "$APP/Contents/MacOS" "$(dirname "$LINK")"
-cp target/release/bridge "$APP/Contents/MacOS/bridge"
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>$ID</string>
-    <key>CFBundleName</key><string>Bridge</string>
-    <key>CFBundleExecutable</key><string>bridge</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
-    <key>LSMinimumSystemVersion</key><string>14.4</string>
-    <key>LSUIElement</key><true/>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>NSAudioCaptureUsageDescription</key><string>Bridge plays this Mac's sound on your Windows laptop.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>Bridge connects to your Windows laptop over the home network.</string>
-    <key>NSAppleEventsUsageDescription</key><string>Bridge asks Finder which folder is open, to paste files from Windows there.</string>
-    <key>NSDesktopFolderUsageDescription</key><string>Bridge copies files between here and your Windows laptop when you paste them.</string>
-    <key>NSDocumentsFolderUsageDescription</key><string>Bridge copies files between here and your Windows laptop when you paste them.</string>
-    <key>NSDownloadsFolderUsageDescription</key><string>Bridge copies files between here and your Windows laptop when you paste them.</string>
-    <key>NSRemovableVolumesUsageDescription</key><string>Bridge copies files between here and your Windows laptop when you paste them.</string>
-    <key>NSNetworkVolumesUsageDescription</key><string>Bridge copies files between here and your Windows laptop when you paste them.</string>
-</dict>
-</plist>
-PLIST
-codesign --force --sign - --identifier "$ID" "$APP"
+mkdir -p "$(dirname "$APP")" "$(dirname "$LINK")"
+ditto "$NEW" "$APP"
 
 if [ $UPDATE = yes ]; then
     # macOS ties permissions to the exact build. Old entries would look granted without working.
