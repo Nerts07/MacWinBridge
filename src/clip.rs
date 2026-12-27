@@ -1,4 +1,4 @@
-//! The shared clipboard: text, and the offer of files. It travels when you switch laptops, not on every copy: less traffic, and nothing
+//! The shared clipboard: text, pictures, and the offer of files. It travels when you switch laptops, not on every copy: less traffic, and nothing
 //! you copy leaves the laptop unless you actually go to the other one.
 use crate::net::link::Link;
 use crate::net::wire::{CH_BULK, Msg};
@@ -44,9 +44,15 @@ impl Clip {
                 me.files.offer(f, true);
                 return;
             }
-            let Some(text) = clipboard::text() else { return };
-            let text = text.replace("\r\n", "\n");
-            if text.is_empty() || text.len() > MAX {
+            let text = clipboard::text().unwrap_or_default().replace("\r\n", "\n");
+            if text.is_empty() {
+                // After text, because a spreadsheet offers its cells as a picture as well.
+                if let Some(png) = clipboard::picture() {
+                    me.files.offer_picture(png);
+                }
+                return;
+            }
+            if text.len() > MAX {
                 return;
             }
             st.next_id += 1;
@@ -64,7 +70,7 @@ impl Clip {
     /// `allowed` is the user's setting.
     pub fn receive(&self, m: Msg, allowed: bool) {
         if !matches!(m, Msg::ClipStart { .. } | Msg::ClipData { .. }) {
-            if !matches!(m, Msg::Offer(_)) {
+            if !matches!(m, Msg::Offer(_) | Msg::Picture(_)) {
                 self.files.receive(m, allowed);
                 return;
             }
@@ -213,6 +219,19 @@ mod tests {
         assert_eq!(platform::clipboard_text(), None);
         platform::clear_clipboard();
         assert_eq!(platform::clipboard_files(), None);
+
+        // A picture, as a program that only knows bitmaps leaves it, and as one gets it back.
+        let rgb: Vec<u8> = (0..101 * 60 * 3).map(|i| (i * 7 % 251) as u8).collect();
+        let png = crate::picture::encode(101, 60, &rgb).unwrap();
+        platform::set_clipboard_picture(&png);
+        assert_eq!(platform::clipboard_picture().unwrap(), png);
+        platform::set_clipboard_bitmap_only(&png);
+        let before = platform::clipboard_count();
+        a.send_if_changed(&win);
+        // Emptied first, then the picture arrives.
+        wait("picture", || platform::clipboard_count() > before + 1 && platform::clipboard_picture().is_some());
+        assert!(crate::picture::decode(&platform::clipboard_picture().unwrap()).unwrap() == crate::picture::decode(&png).unwrap(), "other pixels");
+        assert_eq!(platform::clipboard_text(), None);
 
         // Copied files as other programs see them: an offer that is fetched when it is read.
         let dir = std::env::temp_dir().join(format!("bridge-clip-src-{}", std::process::id()));

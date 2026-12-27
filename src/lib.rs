@@ -15,6 +15,8 @@ pub mod ipc;
 pub mod keymap;
 pub mod log;
 pub mod net;
+#[cfg(windows)]
+mod picture;
 pub mod platform;
 #[cfg(all(feature = "sim", windows))]
 mod sim;

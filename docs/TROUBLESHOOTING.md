@@ -92,7 +92,10 @@ A few things never make the trip, or arrive changed:
 - Finder tags and other Mac-only extras are lost. So are the links inside Mac apps, which means an `.app` breaks unless you zip it first.
 - Characters that Windows doesn't allow in names become `_`.
 - Cut (Ctrl+X) copies as well. Bridge never deletes the original.
-- A copied picture, such as a screenshot you haven't saved, isn't a file and stays where it is.
+
+## A screenshot doesn't paste
+
+It has to be on the clipboard. Command+Shift+3 and Command+Shift+4 only save a file on the Mac's desktop. Add Control to copy instead, or copy that file. Both laptops need version 0.4.2.
 
 ## The Mac asks about pasting
 

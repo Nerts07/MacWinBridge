@@ -1,7 +1,8 @@
 //! Physical Windows keys (set 1 scan codes) to Mac virtual key codes, and back.
 //!
 //! Keys map by position, so the controlled laptop's own keyboard layout decides what is typed.
-//! That goes for the modifiers too: Ctrl is Control, Win is Option, and Alt is Command.
+//! That goes for the modifiers too: Ctrl is Control, Win is Option, and Alt is Command. The one
+//! exception is Command on a Mac keyboard, see `ToWindows`.
 
 pub const MEDIA: u16 = 0x100;
 pub const MEDIA_PLAY: u16 = MEDIA + 16;
@@ -77,7 +78,7 @@ pub const EXTENDED: u16 = 0x100;
 
 /// The same table backwards: Mac key code to Windows scan code. Volume keys go along, because the
 /// sound comes out of Windows.
-pub fn to_windows() -> std::collections::HashMap<u16, u16> {
+fn to_windows() -> std::collections::HashMap<u16, u16> {
     let mut m = std::collections::HashMap::new();
     for (ext, flag) in [(false, 0), (true, EXTENDED)] {
         for scan in 1..0x80 {
@@ -91,6 +92,79 @@ pub fn to_windows() -> std::collections::HashMap<u16, u16> {
         m.insert(mac, scan | EXTENDED);
     }
     m
+}
+
+const WIN_CTRL: u16 = 0x1D;
+const WIN_ALT: u16 = 0x38;
+
+/// Turns what is typed on a Mac keyboard into Windows keys.
+///
+/// Command has two meanings there: with Tab it switches programs, which is Alt on Windows, and with
+/// everything else it is what Ctrl is on Windows (Command+C, Command+V). Which one it is shows only
+/// with the next key, so nothing is sent before that.
+pub struct ToWindows {
+    codes: std::collections::HashMap<u16, u16>,
+    /// Command keys that are down.
+    held: Vec<u16>,
+    /// What Command currently is on Windows.
+    acting: Option<u16>,
+}
+
+/// Windows key code, down, repeat.
+pub type Press = (u16, bool, bool);
+
+impl Default for ToWindows {
+    fn default() -> Self {
+        ToWindows { codes: to_windows(), held: vec![], acting: None }
+    }
+}
+
+impl ToWindows {
+    pub fn code(&self, mac: u16) -> Option<u16> {
+        self.codes.get(&mac).copied()
+    }
+
+    pub fn key(&mut self, mac: u16, down: bool, repeat: bool) -> Vec<Press> {
+        if mac == CMD || mac == RIGHT_CMD {
+            self.held.retain(|k| *k != mac);
+            if down {
+                self.held.push(mac);
+            }
+            let ended = if self.held.is_empty() { self.acting.take() } else { None };
+            return ended.map(|k| (k, false, false)).into_iter().collect();
+        }
+        let Some(code) = self.code(mac) else { return vec![] };
+        let mut out = vec![];
+        if down && !self.held.is_empty() && !is_modifier(mac, true) {
+            const TAB: u16 = 48;
+            const F4: u16 = 118;
+            // Arrows, Return and Escape belong to the list of programs while that is open.
+            const IN_THE_LIST: [u16; 6] = [123, 124, 125, 126, 36, 53];
+            let alt = mac == TAB || mac == F4 || (self.acting == Some(WIN_ALT) && IN_THE_LIST.contains(&mac));
+            out = self.act_as(if alt { WIN_ALT } else { WIN_CTRL });
+        }
+        out.push((code, down, repeat));
+        out
+    }
+
+    /// Before a click or the wheel: Command+click selects several, like Ctrl+click.
+    pub fn mouse(&mut self) -> Vec<Press> {
+        if self.held.is_empty() { vec![] } else { self.act_as(WIN_CTRL) }
+    }
+
+    fn act_as(&mut self, code: u16) -> Vec<Press> {
+        let before = self.acting.replace(code);
+        if before == Some(code) {
+            return vec![];
+        }
+        before.map(|k| (k, false, false)).into_iter().chain([(code, true, false)]).collect()
+    }
+
+    /// At the start of every stay on Windows.
+    pub fn reset(&mut self) {
+        self.held.clear();
+        self.acting = None;
+    }
 }
 
 pub fn is_modifier(code: u16, mac: bool) -> bool {
@@ -144,5 +218,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn command_means_ctrl_or_alt() {
+        let mut k = ToWindows::default();
+        let mut press = |mac, down| k.key(mac, down, false).into_iter().map(|(c, d, _)| (c, d)).collect::<Vec<_>>();
+        const C: u16 = 0x2E;
+        const TAB: u16 = 0x0F;
+        // Command+C, then Command+V without letting go in between.
+        assert_eq!(press(CMD, true), []);
+        assert_eq!(press(8, true), [(WIN_CTRL, true), (C, true)]);
+        assert_eq!(press(8, false), [(C, false)]);
+        assert_eq!(press(9, true), [(0x2F, true)]);
+        assert_eq!(press(9, false), [(0x2F, false)]);
+        // On to the list of programs, a step back in it, and a choice.
+        assert_eq!(press(48, true), [(WIN_CTRL, false), (WIN_ALT, true), (TAB, true)]);
+        assert_eq!(press(48, false), [(TAB, false)]);
+        assert_eq!(press(123, true), [(0x14B, true)]);
+        assert_eq!(press(CMD, false), [(WIN_ALT, false)]);
+        // Tapped alone it does nothing, where Alt would open a menu.
+        assert_eq!((press(CMD, true), press(CMD, false)), (vec![], vec![]));
+        // Shift stays Shift, and Control is Ctrl as always.
+        assert_eq!((press(CMD, true), press(SHIFT, true)), (vec![], vec![(0x2A, true)]));
+        assert_eq!(press(6, true), [(WIN_CTRL, true), (0x2C, true)]);
+        assert_eq!((press(CMD, false), press(CONTROL, true)), (vec![(WIN_CTRL, false)], vec![(0x1D, true)]));
+        k.key(CMD, true, false);
+        assert_eq!(k.mouse(), [(WIN_CTRL, true, false)]);
+        assert_eq!(k.mouse(), []);
+        k.reset();
+        assert_eq!(k.mouse(), []);
     }
 }

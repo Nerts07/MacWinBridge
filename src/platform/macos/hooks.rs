@@ -7,7 +7,7 @@ use super::input::{OURS, allowed, modifier_flag, screens};
 use crate::config::Config;
 use crate::edge::{self, Rect};
 use crate::input::{Capture, Captured, Fate, Keys};
-use crate::keymap::{self, CAPS, MEDIA};
+use crate::keymap::{self, CAPS, MEDIA, ToWindows};
 use crate::log;
 use crate::net::wire::Side;
 use anyhow::Result;
@@ -15,7 +15,6 @@ use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSEvent;
 use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, CGPoint, kCFRunLoopCommonModes};
 use objc2_core_graphics::*;
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::*};
@@ -40,8 +39,7 @@ struct State {
     corner: f64,
     speed: f64,
     scroll: f64,
-    /// Mac key code to Windows key code.
-    codes: HashMap<u16, u16>,
+    windows: ToWindows,
     screens: Vec<Rect>,
     looked: Instant,
 
@@ -74,7 +72,7 @@ impl Hooks {
             corner: 0.0,
             speed: 1.0,
             scroll: 1.0,
-            codes: keymap::to_windows(),
+            windows: ToWindows::default(),
             screens: vec![],
             looked: Instant::now(),
             away: false,
@@ -149,6 +147,7 @@ impl Hooks {
         st.travel = (0.0, 0.0);
         st.wheel_rest = (0.0, 0.0);
         st.buttons_there = 0;
+        st.windows.reset();
         self.x.store(0, SeqCst);
         self.y.store(0, SeqCst);
         st.keys.entered(|code| CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, code as u16));
@@ -218,6 +217,7 @@ impl Hooks {
                     let dy = step(up * st.scroll, &mut st.wheel_rest.1);
                     let dx = step(-left * st.scroll, &mut st.wheel_rest.0);
                     if (dx, dy) != (0, 0) {
+                        st.mouse_with_command();
                         st.send(Captured::Wheel { dx, dy });
                     }
                 }
@@ -235,7 +235,7 @@ impl Hooks {
                 let code = int(CGEventField::KeyboardEventKeycode) as u16;
                 if code == CAPS {
                     // Reported once per press, not when it is released.
-                    if st.away && let Some(code) = st.codes.get(&CAPS).copied() {
+                    if st.away && let Some(code) = st.windows.code(CAPS) {
                         st.send(Captured::Key { code, down: true, repeat: false });
                         st.send(Captured::Key { code, down: false, repeat: false });
                     }
@@ -285,6 +285,9 @@ impl Hooks {
         } else {
             return false;
         }
+        if down {
+            st.mouse_with_command();
+        }
         let (x, y) = (self.x.load(SeqCst), self.y.load(SeqCst));
         st.send(Captured::Button { button, down, x, y });
         true
@@ -315,8 +318,10 @@ impl Hooks {
             }
         }
         let fate = if down { st.keys.down(code, code as u32, st.away, false) } else { st.keys.up(code, st.away) };
-        if let (Fate::Send { repeat }, Some(code)) = (fate, st.codes.get(&code).copied()) {
-            st.send(Captured::Key { code, down, repeat });
+        if let Fate::Send { repeat } = fate {
+            for p in st.windows.key(code, down, repeat) {
+                st.press(p);
+            }
         }
         fate != Fate::Local
     }
@@ -330,7 +335,7 @@ impl Hooks {
             let data = n.data1();
             let (key, state) = (MEDIA + ((data >> 16) & 0xFF) as u16, (data >> 8) & 0xFF);
             // Brightness and the like stay on the Mac.
-            let Some(code) = st.codes.get(&key).copied() else { return false };
+            let Some(code) = st.windows.code(key) else { return false };
             st.send(Captured::Key { code, down: state == 0xA, repeat: data & 1 != 0 });
             true
         })
@@ -338,6 +343,16 @@ impl Hooks {
 }
 
 impl State {
+    fn press(&self, (code, down, repeat): keymap::Press) {
+        self.send(Captured::Key { code, down, repeat });
+    }
+
+    fn mouse_with_command(&mut self) {
+        for p in self.windows.mouse() {
+            self.press(p);
+        }
+    }
+
     fn send(&self, c: Captured) {
         let _ = self.tx.send(c);
     }

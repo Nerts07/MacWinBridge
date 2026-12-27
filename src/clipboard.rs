@@ -1,5 +1,6 @@
 //! The system clipboard. Test builds can swap it for a file (`BRIDGE_FAKE_CLIPBOARD`), so that tests
-//! never touch the real one: the first line is a counter, the second `text` or `files`, then the content.
+//! never touch the real one: the first line is a counter, the second `text`, `files` or `picture`, then the content
+//! or its path.
 #[cfg(windows)]
 use crate::files::Files;
 #[cfg(windows)]
@@ -55,6 +56,25 @@ pub fn set_text(text: &str) -> u64 {
         platform::set_clipboard_text(text);
         platform::clipboard_count()
     })
+}
+
+/// A copied picture as PNG. `None` if there is none, or if it is marked as private.
+pub fn picture() -> Option<Vec<u8>> {
+    or_fake!(Some(fake::read()).filter(|c| c.1 == "picture").and_then(|c| std::fs::read(c.2).ok()), platform::clipboard_picture())
+}
+
+pub fn set_picture(png: &[u8]) -> u64 {
+    or_fake!(
+        {
+            let p = fake::path().unwrap().with_extension("png");
+            std::fs::write(&p, png).unwrap();
+            fake::write("picture", &p.display().to_string())
+        },
+        {
+            platform::set_clipboard_picture(png);
+            platform::clipboard_count()
+        }
+    )
 }
 
 pub fn files() -> Option<Vec<PathBuf>> {

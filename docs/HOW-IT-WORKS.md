@@ -23,7 +23,7 @@ A background process does all the work on each laptop. The commands you type and
 | Does anything go to the internet? | No. Bridge only uses private addresses, on real network adapters and the Windows hotspot. VPN adapters are ignored. |
 | How safe is the pairing code? | It has 80 random bits, works once and expires after five minutes. Even a recording of the pairing doesn't make it guessable. |
 | Where are the keys stored? | In `.bridge/identity.json`. Windows encrypts it for your account. On the Mac only your account can read it, and FileVault protects it while the Mac is off. |
-| When does copied text leave the laptop? | When you switch, and at no other time. Anything a password manager marks as private stays put. |
+| When do copied text and pictures leave the laptop? | When you switch, and at no other time. Anything a password manager marks as private stays put. |
 | Which files can the other laptop read? | The ones you copied, for as long as Bridge remembers them (your last eight copies). It asks for them by number, never by path. File names coming in are cleaned so that they can't point outside the target folder. |
 | Can others reach the file connection? | Each one has its own random key. The Mac opens a port for the moment Windows needs to connect, and accepts only the Windows laptop's address. |
 

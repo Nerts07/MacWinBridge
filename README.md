@@ -6,12 +6,12 @@ It's written in Rust and runs from the tray. The command is `bridge`.
 
 - **Mouse and keyboard, both ways.** Use either laptop's mouse, trackpad or keyboard to control either screen.
 - **Mac sound on Windows.** The Mac's speakers go quiet while it plays. Windows sound never goes to the Mac.
-- **Shared clipboard.** Text, files and whole folders. There's no size limit on files.
+- **Shared clipboard.** Text, screenshots, files and whole folders. There's no size limit on files.
 - **Encrypted.** Only the two laptops you paired can talk to each other, and none of it touches the internet.
 
 ## Status
 
-Version 0.4.1 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
+Version 0.4.2 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
 
 ## What you need
 
@@ -83,6 +83,10 @@ You can close the terminal whenever you like. Bridge stays in the tray (the menu
 | `bridge pair`, `bridge unpair` | connects to, or forgets, the other laptop |
 | `bridge stop` | quits completely |
 
+### Screenshots
+
+Copy a picture or take a screenshot to the clipboard, switch laptops and paste. On Windows, **Win+Shift+S** copies the part of the screen you select. On the Mac, add Control to the usual shortcut: **Control+Command+Shift+4**. Without Control, the Mac saves a file on the desktop and copies nothing.
+
 ### Copying files
 
 Copy some files the way you always do on that laptop, switch to the other one, and paste them into a folder there. Windows wants Ctrl+C and Ctrl+V. The Mac wants Command, which is Alt on a Windows keyboard: Alt+C and Alt+V.
@@ -105,7 +109,9 @@ Each key does what its position on the other keyboard says, in both directions:
 | Win | Option | Win+arrow jumps a word on the Mac |
 | Alt | Command | Alt+Tab switches apps, Alt+C and Alt+V copy and paste on the Mac |
 
-So on the Mac you use Alt for everything a Mac does with Command. When you control Windows from the Mac's keyboard, Control is Ctrl: Control+C copies there, and Command+Tab switches programs.
+So on the Mac you use Alt for everything a Mac does with Command.
+
+One thing is different on the Mac's keyboard. While it controls Windows, Command does what you'd expect from it: Command+C, Command+V, Command+Z and the others work as Ctrl does, and Command+Tab switches programs. Control works as Ctrl too.
 
 Volume keys always change the volume on Windows, since that's where the sound comes out. Play, next and previous go to the laptop you're controlling.
 

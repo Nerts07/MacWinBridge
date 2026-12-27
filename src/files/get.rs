@@ -164,6 +164,24 @@ impl Download {
     }
 }
 
+/// A picture, into memory.
+pub fn fetch_picture(files: &Files, offer: u64) -> Result<Vec<u8>> {
+    const MAX: u64 = 300_000_000;
+    let list = Arc::new(fetch_list(files, offer)?);
+    if list.bytes() > MAX {
+        bail!("it is too large");
+    }
+    let mut d = Download::new(files.clone(), offer, list, 0, 0, Duration::from_secs(20), Arc::default());
+    let mut all = vec![];
+    loop {
+        match d.next_piece()? {
+            Piece::Bytes(b) => all.extend(b),
+            Piece::End(_) | Piece::Done => return Ok(all),
+            Piece::Failed(_, why) => bail!(why),
+        }
+    }
+}
+
 /// Removes an unfinished file, whatever ends the copy.
 struct Part(PathBuf, Option<File>);
 impl Drop for Part {

@@ -17,6 +17,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC};
 use windows::Win32::Media::timeBeginPeriod;
 use windows::Win32::NetworkManagement::QoS::*;
 use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR, SOCKADDR_IN, SOCKET};
@@ -367,6 +368,9 @@ pub fn set_autostart(on: bool) -> Result<()> {
 
 const CF_UNICODETEXT: u32 = 13;
 const CF_HDROP: u32 = 15;
+const CF_BITMAP: u32 = 2;
+const CF_DIB: u32 = 8;
+const PNG: PCWSTR = w!("PNG");
 
 /// Windows keeps other programs out while the clipboard is open, but not our own threads.
 static CLIPBOARD: Mutex<()> = Mutex::new(());
@@ -394,14 +398,79 @@ pub fn clipboard_count() -> u64 {
     unsafe { GetClipboardSequenceNumber() as u64 }
 }
 
+/// Password managers mark what they copy. The clipboard must be open.
+unsafe fn is_private() -> bool {
+    [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")].iter().any(|f| unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(*f)) }.is_ok())
+}
+
+/// Some programs put a PNG on the clipboard. For the others, Windows itself turns whatever there is
+/// into a bitmap.
+pub fn clipboard_picture() -> Option<Vec<u8>> {
+    let (width, height, bgrx) = {
+        let _open = OpenClip::new()?;
+        unsafe {
+            if is_private() {
+                return None;
+            }
+            if let Ok(h) = GetClipboardData(RegisterClipboardFormatW(PNG)) {
+                let h = HGLOBAL(h.0);
+                let p = GlobalLock(h) as *const u8;
+                if !p.is_null() {
+                    let data = std::slice::from_raw_parts(p, GlobalSize(h)).to_vec();
+                    let _ = GlobalUnlock(h);
+                    if crate::picture::decode(&data).is_ok() {
+                        return Some(data);
+                    }
+                }
+            }
+            let bitmap = HGDIOBJ(GetClipboardData(CF_BITMAP).ok()?.0);
+            let mut b = BITMAP::default();
+            if GetObjectW(bitmap, size_of_val(&b) as i32, Some((&raw mut b).cast())) == 0 || b.bmWidth <= 0 || b.bmHeight <= 0 || b.bmWidth as u64 * b.bmHeight as u64 > 100_000_000 {
+                return None;
+            }
+            // A negative height asks for the top row first.
+            let head = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: b.bmWidth, biHeight: -b.bmHeight, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };
+            let mut info = BITMAPINFO { bmiHeader: head, ..Default::default() };
+            let mut px = vec![0u8; b.bmWidth as usize * b.bmHeight as usize * 4];
+            let dc = GetDC(None);
+            let rows = GetDIBits(dc, HBITMAP(bitmap.0), 0, b.bmHeight as u32, Some(px.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+            ReleaseDC(None, dc);
+            if rows != b.bmHeight {
+                return None;
+            }
+            (b.bmWidth as u32, b.bmHeight as u32, px)
+        }
+    };
+    // With the clipboard closed again, because this takes a moment.
+    let rgb: Vec<u8> = bgrx.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    crate::picture::encode(width, height, &rgb).ok()
+}
+
+pub fn set_clipboard_picture(png: &[u8]) {
+    let dib = match crate::picture::decode(png) {
+        Ok(p) => p.to_dib(),
+        Err(e) => return crate::log!("cannot read the copied picture: {e:#}"),
+    };
+    let Some(_open) = OpenClip::new() else { return };
+    unsafe { _ = EmptyClipboard() };
+    // The exact picture for programs that know PNG, plain pixels for all others.
+    set_clipboard_data(unsafe { RegisterClipboardFormatW(PNG) }, png);
+    set_clipboard_data(CF_DIB, &dib);
+}
+
+#[cfg(test)]
+pub fn set_clipboard_bitmap_only(png: &[u8]) {
+    let _open = OpenClip::new().unwrap();
+    unsafe { _ = EmptyClipboard() };
+    set_clipboard_data(CF_DIB, &crate::picture::decode(png).unwrap().to_dib());
+}
+
 /// Leaves out what password managers mark as private.
 pub fn clipboard_text() -> Option<String> {
     let _open = OpenClip::new()?;
     unsafe {
-        for private in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] {
-            if IsClipboardFormatAvailable(RegisterClipboardFormatW(private)).is_ok() {
-                return None;
-            }
+        if is_private() {
+            return None;
         }
         let h = HGLOBAL(GetClipboardData(CF_UNICODETEXT).ok()?.0);
         let p = GlobalLock(h) as *const u16;

@@ -138,6 +138,8 @@ pub enum Msg {
     /// Whether someone could use the sender right now: false when it is locked.
     /// The mouse must not go there then.
     Present(bool),
+    /// A picture was copied, for example a screenshot. Like `Offer`, but fetched at once into the clipboard.
+    Picture(Offer),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

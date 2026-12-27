@@ -79,7 +79,7 @@ type Stay = (Side, bool, u32, u32, (i32, i32));
 
 impl Lines {
     fn read(&self) {
-        let keys = keymap::to_windows();
+        let mut keys = keymap::ToWindows::default();
         for l in std::io::stdin().lines().map_while(Result::ok) {
             let w: Vec<&str> = l.split_whitespace().collect();
             let n = |i: usize| w.get(i).and_then(|v| v.parse::<i32>().ok());
@@ -95,6 +95,7 @@ impl Lines {
                 Some("enter") => {
                     st.3 += 1;
                     (st.2, st.4) = (st.3, (0, 0));
+                    keys.reset();
                     send(Captured::Enter { epoch: st.2, side: st.0, pos: n(1).map(|p| p as u16) });
                 }
                 _ if st.2 == 0 => {}
@@ -102,11 +103,18 @@ impl Lines {
                     st.4 = (st.4.0 + n(1).unwrap_or(0), st.4.1 + n(2).unwrap_or(0));
                     send(Captured::Move);
                 }
-                Some("button") => send(Captured::Button { button: n(1).unwrap_or(0) as u8, down, x: st.4.0, y: st.4.1 }),
+                Some("button") => {
+                    if down {
+                        for (code, down, repeat) in keys.mouse() {
+                            send(Captured::Key { code, down, repeat });
+                        }
+                    }
+                    send(Captured::Button { button: n(1).unwrap_or(0) as u8, down, x: st.4.0, y: st.4.1 });
+                }
                 Some("wheel") => send(Captured::Wheel { dx: n(1).unwrap_or(0), dy: n(2).unwrap_or(0) }),
                 Some("key") => {
-                    if let Some(code) = keys.get(&(n(1).unwrap_or(0) as u16)) {
-                        send(Captured::Key { code: *code, down, repeat: false });
+                    for (code, down, repeat) in keys.key(n(1).unwrap_or(0) as u16, down, false) {
+                        send(Captured::Key { code, down, repeat });
                     }
                 }
                 _ => {}

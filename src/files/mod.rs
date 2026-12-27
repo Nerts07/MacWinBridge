@@ -31,6 +31,8 @@ pub struct Share {
     id: u64,
     roots: Vec<PathBuf>,
     walk: OnceLock<Walk>,
+    /// A copied picture. It exists only in memory.
+    picture: Option<Vec<u8>>,
 }
 
 impl Share {
@@ -162,6 +164,8 @@ struct Theirs {
     offer: Offer,
     /// Our clipboard's change counter when the offer took it over.
     count: u64,
+    /// A picture, which goes straight into the clipboard.
+    picture: bool,
     /// Small files are here already, and the clipboard holds them.
     ready: bool,
     /// Paste was pressed before they were.
@@ -327,12 +331,54 @@ impl Files {
             if o.len() == 8 {
                 o.pop_front();
             }
-            o.push_back(Arc::new(Share { id: offer.id, roots, walk: OnceLock::new() }));
+            o.push_back(Arc::new(Share { id: offer.id, roots, walk: OnceLock::new(), picture: None }));
         }
         self.send(Msg::Offer(offer));
     }
 
+    /// Offers a copied picture, given as PNG.
+    pub fn offer_picture(&self, png: Vec<u8>) {
+        let id = u64::from_le_bytes(crypto::random());
+        let size = png.len() as u64;
+        let entry = list::Entry { path: "picture.png".into(), dir: false, size, modified: 0 };
+        let walk = Walk { entries: vec![(PathBuf::new(), entry)], skipped: vec![] };
+        {
+            let mut o = self.0.ours.lock().unwrap();
+            // One is enough; they can be large.
+            o.retain(|s| s.picture.is_none());
+            if o.len() == 8 {
+                o.pop_front();
+            }
+            o.push_back(Arc::new(Share { id, roots: vec![], walk: walk.into(), picture: Some(png) }));
+        }
+        self.send(Msg::Picture(Offer { id, name: "a picture".into(), items: 1, bytes: Some(size), by_switch: true }));
+    }
+
     // ---- Copied there ----
+
+    /// Fetches a picture right away. Until it is here, there is nothing to paste rather than something old.
+    fn take_picture(&self, offer: Offer) -> Option<u64> {
+        let count = clipboard::clear();
+        *self.0.theirs.lock().unwrap() = Some(Theirs { offer: offer.clone(), count, picture: true, ready: false, then: None });
+        let me = self.clone();
+        thread::spawn(move || {
+            let png = match get::fetch_picture(&me, offer.id) {
+                Ok(p) => p,
+                Err(e) => return log!("fetching the copied picture: {e:#}"),
+            };
+            let then = {
+                let mut t = me.0.theirs.lock().unwrap();
+                let Some(t) = t.as_mut().filter(|t| t.offer.id == offer.id && t.count == clipboard::count()) else { return };
+                t.count = clipboard::set_picture(&png);
+                t.ready = true;
+                t.then.take()
+            };
+            if let Some(press) = then {
+                press();
+            }
+        });
+        Some(count)
+    }
 
     /// Something else is on the clipboard now.
     pub fn forget_theirs(&self) {
@@ -346,7 +392,7 @@ impl Files {
         let count = if self.0.is_mac { clipboard::clear() } else { clipboard::offer_files(self, &offer)? };
         #[cfg(not(windows))]
         let count = clipboard::clear();
-        *self.0.theirs.lock().unwrap() = Some(Theirs { offer: offer.clone(), count, ready: false, then: None });
+        *self.0.theirs.lock().unwrap() = Some(Theirs { offer: offer.clone(), count, picture: false, ready: false, then: None });
         (self.0.changed)();
         if small {
             let me = self.clone();
@@ -403,7 +449,7 @@ impl Files {
     /// Name of what could be pasted here right now.
     pub fn pasteable(&self) -> Option<String> {
         let t = self.0.theirs.lock().unwrap();
-        t.as_ref().filter(|t| t.count == clipboard::count()).map(|t| t.offer.name.clone())
+        t.as_ref().filter(|t| !t.picture && t.count == clipboard::count()).map(|t| t.offer.name.clone())
     }
 
     /// The Mac: paste was pressed. True if Bridge takes care of it, because the files are not here yet.
@@ -412,7 +458,7 @@ impl Files {
         let offer = {
             let mut t = self.0.theirs.lock().unwrap();
             let Some(t) = t.as_mut().filter(|t| !t.ready && t.count == clipboard::count()) else { return false };
-            if t.offer.bytes.is_some_and(|b| b <= self.0.auto_fetch) {
+            if t.picture || t.offer.bytes.is_some_and(|b| b <= self.0.auto_fetch) {
                 // On its way already; a moment's patience.
                 t.then = Some(Box::new(press));
                 return true;
@@ -426,7 +472,7 @@ impl Files {
 
     /// The Mac's menu entry: into the folder that is open in Finder.
     pub fn paste_here(&self) -> Result<()> {
-        let offer = self.0.theirs.lock().unwrap().as_ref().map(|t| t.offer.clone()).context("No files were copied on the other laptop.")?;
+        let offer = self.0.theirs.lock().unwrap().as_ref().filter(|t| !t.picture).map(|t| t.offer.clone()).context("No files were copied on the other laptop.")?;
         let me = self.clone();
         thread::spawn(move || me.paste_big(offer, None));
         Ok(())
@@ -567,6 +613,7 @@ impl Files {
                 }
             }
             Msg::Offer(o) if allowed => return self.take_over(o),
+            Msg::Picture(o) if allowed => return self.take_picture(o),
             Msg::AskOffer => {
                 thread::spawn(move || {
                     // Files that came from the other laptop are not offered back to it.

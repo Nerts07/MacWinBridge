@@ -83,18 +83,23 @@ fn send_files(files: &Files, share: &Share, first: u32, mut offset: u64, line: &
         let number = (i as u32).to_le_bytes();
         let changed = "it changed while it was being copied";
         let mut send = || -> Result<std::result::Result<(), String>> {
-            let opened = File::open(path).and_then(|mut f| {
-                let m = f.metadata()?;
-                f.seek(SeekFrom::Start(start))?;
-                Ok((f, m))
-            });
-            let (mut f, m) = match opened {
-                Ok(x) => x,
-                Err(e) => return Ok(Err(plain(&e))),
+            let mut f: Box<dyn Read> = if let Some(p) = &share.picture {
+                Box::new(p.get(start as usize..).unwrap_or_default())
+            } else {
+                let opened = File::open(path).and_then(|mut f| {
+                    let m = f.metadata()?;
+                    f.seek(SeekFrom::Start(start))?;
+                    Ok((f, m))
+                });
+                let (f, m) = match opened {
+                    Ok(x) => x,
+                    Err(e) => return Ok(Err(plain(&e))),
+                };
+                if m.len() != e.size || modified(&m) != e.modified {
+                    return Ok(Err(changed.into()));
+                }
+                Box::new(f)
             };
-            if m.len() != e.size || modified(&m) != e.modified {
-                return Ok(Err(changed.into()));
-            }
             let mut left = e.size.saturating_sub(start);
             while left > 0 {
                 let want = left.min(MAX_MESSAGE as u64 - 1) as usize;

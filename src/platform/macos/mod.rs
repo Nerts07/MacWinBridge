@@ -6,8 +6,8 @@ use crate::desk::Desk;
 use anyhow::{Context, Result, bail};
 use objc2::rc::autoreleasepool;
 use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillPowerOffNotification, NSWorkspaceWillSleepNotification};
-use objc2_foundation::{NSActivityOptions, NSArray, NSProcessInfo, NSString, NSURL};
+use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeTIFF, NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillPowerOffNotification, NSWorkspaceWillSleepNotification};
+use objc2_foundation::{NSActivityOptions, NSArray, NSData, NSDictionary, NSProcessInfo, NSString, NSURL};
 use std::fs::{self, OpenOptions};
 use std::io::{IsTerminal, Write};
 use std::net::{SocketAddr, UdpSocket};
@@ -312,12 +312,46 @@ pub fn clipboard_count() -> u64 {
     autoreleasepool(|_| NSPasteboard::generalPasteboard().changeCount() as u64)
 }
 
+/// Password managers mark what they copy.
+fn is_private(b: &NSPasteboard) -> bool {
+    let private = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];
+    b.types().is_some_and(|t| t.iter().any(|t| private.contains(&t.to_string().as_str())))
+}
+
+/// A copied picture as PNG. Screenshots are PNG already; some programs offer only TIFF.
+pub fn clipboard_picture() -> Option<Vec<u8>> {
+    autoreleasepool(|_| {
+        let b = NSPasteboard::generalPasteboard();
+        if is_private(&b) {
+            return None;
+        }
+        if let Some(png) = b.dataForType(unsafe { NSPasteboardTypePNG }) {
+            return Some(png.to_vec());
+        }
+        let rep = NSBitmapImageRep::imageRepWithData(&*b.dataForType(unsafe { NSPasteboardTypeTIFF })?)?;
+        let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
+        Some(png.to_vec())
+    })
+}
+
+pub fn set_clipboard_picture(png: &[u8]) {
+    autoreleasepool(|_| {
+        let b = NSPasteboard::generalPasteboard();
+        let data = NSData::with_bytes(png);
+        b.clearContents();
+        b.setData_forType(Some(&data), unsafe { NSPasteboardTypePNG });
+        // For older programs that only know TIFF.
+        if let Some(tiff) = NSBitmapImageRep::imageRepWithData(&data).and_then(|r| r.TIFFRepresentation()) {
+            b.setData_forType(Some(&tiff), unsafe { NSPasteboardTypeTIFF });
+        }
+    })
+}
+
 /// Leaves out what password managers mark as private.
 pub fn clipboard_text() -> Option<String> {
     autoreleasepool(|_| {
         let b = NSPasteboard::generalPasteboard();
-        let private = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];
-        if b.types()?.iter().any(|t| private.contains(&t.to_string().as_str())) {
+        if is_private(&b) {
             return None;
         }
         Some(b.stringForType(unsafe { NSPasteboardTypeString })?.to_string())
