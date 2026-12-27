@@ -44,8 +44,6 @@ struct Visit {
     /// Our edge that leads back.
     exit: Side,
     pos: Point,
-    /// Where it last rested before the current movement.
-    rest: Point,
     /// Where the pointer really was when we last looked.
     seen: Point,
     /// Travel already applied.
@@ -70,9 +68,9 @@ impl<A: Actor> Visited<A> {
         let screens = self.actor.screens();
         let exit = side.opposite();
         let p = match pos {
-            _ if A::KEEPS_PLACE => edge::clamp(&screens, self.actor.pointer()),
             // A few pixels in, so a trembling hand does not go straight back.
             Some(pos) => edge::arrival(&screens, exit, pos, 5.0),
+            None if A::KEEPS_PLACE => edge::clamp(&screens, self.actor.pointer()),
             // The main screen starts at (0, 0).
             None => screens.iter().find(|s| s.contains((0.0, 0.0))).or(screens.first()).map_or((0.0, 0.0), |s| ((s.l + s.r) / 2.0, (s.t + s.b) / 2.0)),
         };
@@ -80,7 +78,7 @@ impl<A: Actor> Visited<A> {
         let seen = self.actor.pointer();
         self.actor.move_to(p, 0.0, 0.0);
         let now = Instant::now();
-        self.visit = Some(Visit { epoch, exit, pos: p, rest: p, seen, done: (0, 0), screens, keys: BTreeSet::new(), buttons: BTreeSet::new(), pasting: false, last: now, woke: now });
+        self.visit = Some(Visit { epoch, exit, pos: p, seen, done: (0, 0), screens, keys: BTreeSet::new(), buttons: BTreeSet::new(), pasting: false, last: now, woke: now });
     }
 
     /// Ends the visit and lets go of everything that is still held. Returns its number.
@@ -118,9 +116,6 @@ impl<A: Actor> Visited<A> {
             let screens = self.actor.screens();
             if !screens.is_empty() {
                 v.screens = screens;
-            }
-            if now - v.last > Duration::from_millis(400) {
-                v.rest = v.pos;
             }
         }
         v.last = now;
@@ -331,14 +326,7 @@ impl<A: Actor, S: Sound> Inner<A, S> {
 
     /// Ends the other laptop's visit from our side.
     fn go_back(&self, pos: Option<u16>) {
-        let left = {
-            let mut h = self.here.lock().unwrap();
-            if let (true, true, Some(rest)) = (A::KEEPS_PLACE, pos.is_some(), h.visit.as_ref().map(|v| v.rest)) {
-                // Pushed out over the edge: the pointer returns to where that push began.
-                h.actor.move_to(rest, 0.0, 0.0);
-            }
-            h.leave()
-        };
+        let left = self.here.lock().unwrap().leave();
         if let Some(epoch) = left {
             self.send(Msg::Leave { epoch, pos });
             self.update_active();
@@ -355,6 +343,12 @@ impl<A: Actor, S: Sound> Inner<A, S> {
             }
             self.away.store(0, SeqCst);
             self.capture.come_back(None, None);
+        }
+        // Our own mouse may be on its way back this very moment. It must be in place first, or it
+        // would pull the pointer away from where the visitor comes in.
+        let t = Instant::now();
+        while self.capture.away() && t.elapsed() < Duration::from_millis(50) {
+            thread::sleep(Duration::from_millis(1));
         }
         let present = self.here.lock().unwrap().actor.present();
         if !present {

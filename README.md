@@ -11,7 +11,7 @@ It's written in Rust and runs from the tray. The command is `bridge`.
 
 ## Status
 
-Version 0.4.0 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
+Version 0.4.1 is young, so here is where it stands. The Windows side is tested, including Explorer pasting a 4.4 GB file. The Mac app builds and pairs on a real MacBook. Controlling Windows from the Mac and pasting into Finder have only been tested against a simulated Mac so far. If something breaks there, please open an issue with the output of `bridge doctor`.
 
 ## What you need
 
@@ -61,7 +61,7 @@ Bridge assumes the Mac sits to the right of the Windows laptop. Push the pointer
 
 There's a hotkey as well: **Ctrl+Alt+B** on the Windows keyboard, **Control+Option+B** on the Mac's.
 
-On Windows the pointer stays where it was. When you come back, or when the Mac takes over, it carries on from the spot where you last used it.
+Moved across by hand, the pointer comes in at the edge you pushed it over, at the same height. With the hotkey or `bridge switch`, it's where you left it on Windows, and in the middle of the screen on the Mac.
 
 Close the MacBook, put it to sleep or shut it down, and Bridge sleeps too: your mouse comes back, the sound stops and the connection closes. It picks up again a few seconds after the Mac wakes.
 

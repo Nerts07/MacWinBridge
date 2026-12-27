@@ -35,7 +35,7 @@ pub trait Capture: Send + Sync + 'static {
     fn travel(&self) -> (i32, i32);
     /// Go to the other laptop, or come back.
     fn switch(&self);
-    /// Back to this laptop, where the pointer was before. The Mac puts it at `pos` along the edge, if given.
+    /// Back to this laptop: at `pos` along the edge if the pointer was pushed over it, else where it was.
     /// `epoch` guards against ending a newer stay; `None` ends any.
     fn come_back(&self, epoch: Option<u32>, pos: Option<u16>);
     /// `edge` is the side of this laptop where the other one sits.
@@ -52,7 +52,8 @@ pub trait Capture: Send + Sync + 'static {
 pub trait Actor: Send + 'static {
     /// Which kind of key codes it takes.
     const IS_MAC: bool;
-    /// The pointer stays where it is when the other laptop takes over, instead of coming in at the edge.
+    /// When the other laptop takes over by hotkey, the pointer stays where it is instead of going to the
+    /// middle of the screen.
     const KEEPS_PLACE: bool = false;
     fn screens(&self) -> Vec<Rect>;
     fn pointer(&self) -> Point;
